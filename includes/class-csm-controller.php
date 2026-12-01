@@ -486,7 +486,7 @@ final class CSM_Controller {
 			ignore_user_abort( true ); }
 		if ( in_array( $action, array( 'recover', 'rollback', 'restore_backup' ), true ) && ! empty( $data['id'] ) ) {
 			CSM_Support::work( $data['id'], false ); }
-		$locked = ! in_array( $action, array( 'state', 'recent', 'manifest', 'media', 'progress', 'backup_progress', 'backups', 'status', 'logs', 'diagnostics', 'cancel', 'retry_state', 'estimates', 'compare_component', 'warm_media' ), true );
+		$locked = ! in_array( $action, array( 'state', 'recent', 'manifest', 'media', 'progress', 'backup_progress', 'backups', 'status', 'logs', 'diagnostics', 'cancel', 'retry_state', 'estimates', 'compare_component', 'warm_media', 'preset' ), true );
 		if ( $locked ) {
 			CSM_Support::lock(); }
 		$record  = ! in_array( $action, array( 'state', 'recent', 'media', 'progress', 'status', 'logs', 'diagnostics' ), true );

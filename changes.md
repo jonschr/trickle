@@ -1,5 +1,10 @@
 # Changes
 
+## 1.0.4 — 2026-12-01
+
+- Resolve read-only presets without acquiring the transfer mutation lock, preventing overlapping preset requests from reporting that another transfer is running.
+- Keep lock enforcement for preparation, apply, recovery and plugin updates; add regression coverage for preset resolution while the mutation lock is unavailable.
+
 ## 1.0.3 — 2026-12-01
 
 - Handle legacy slash-escaped serialized settings, including nested WP Migrate DB find/replace state, without stopping database staging during URL or path replacement.
