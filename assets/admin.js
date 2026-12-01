@@ -571,7 +571,7 @@
             for (const key of ['local','remote']) { sites[key].estimates=result[key]; }
             renderComponentSizes();
             if (!result.local.complete || result.local.refreshing || !result.remote.complete || result.remote.refreshing) estimateTimer=setTimeout(()=>loadEstimates(generation),3000);
-        } catch (_) { if (!session && generation===estimateGeneration) $('summary-size-note').textContent='Size estimate unavailable. Try Refresh versions.'; }
+        } catch (_) { if (!session && generation===estimateGeneration) $('summary-size-note').textContent='Size estimate unavailable. Try Reload site details.'; }
     }
     function transferVersionMatches() { return !session || (!!sites && session.plugin_version === sites.local.plugin_version); }
     function versionsMatch() { return !!sites && sites.local.plugin_version === sites.remote.plugin_version && (!sites.remote.remote_build_update || sites.local.trickle_build === sites.remote.trickle_build); }
@@ -591,7 +591,7 @@
         $(pull?'source':'destination').append(menu);
         if(focused?.isConnected)focused.focus({preventScroll:true});
         menu.hidden=!connectionState.connections.length;
-        $('site-menu-toggle').innerHTML=`<span>${esc(peer?.name || remote?.name || 'Choose site')}</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
+        if(!$('site-menu-toggle').querySelector('[data-selected-label-input]'))$('site-menu-toggle').innerHTML=`${peer?`<button type="button" data-selected-label-action="edit" data-connection-control aria-label="Edit label for ${esc(peer.name)}" ${busy || session?'disabled':''}>${esc(peer.name)}</button>`:`<span>${esc(remote?.name || 'Choose site')}</span>`}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
         $('update-connection').hidden=!peer;
     }
     function renderVersionStatus() {
@@ -602,7 +602,7 @@
         if(peerUrl)$('open-remote-trickle').href=peerUrl.replace(/\/$/,'')+'/wp-admin/tools.php?page=trickle&view=settings#csm-source-preparations';
         $('trickle-versions').hidden = !sites;
         $('install-local-build').hidden = !sites;
-        $('install-local-build').textContent = sites?.remote.remote_build_update ? 'Sync remote Trickle' : 'Install the latest Trickle ZIP to enable syncing';
+        $('install-local-build').textContent = sites?.remote.remote_build_update ? 'Copy Trickle to remote' : 'Install the latest Trickle ZIP to enable syncing';
         $('install-local-build').disabled = busy || !!session || !sites?.remote.remote_build_update || !sites?.remote.can_update_trickle || sites?.remote.file_modifications===false;
         if (!sites) return;
         renderEndpoints();
@@ -615,7 +615,7 @@
             $('check-remote-update').hidden=true;
             $('update-remote').hidden=same||!mayUpdate;
             $('update-remote').disabled=busy||!!session||sites.remote.file_modifications===false;
-            $('update-remote').textContent='Sync remote Trickle';
+            $('update-remote').textContent='Copy Trickle to remote';
             $('trickle-version-status').textContent=same && transferVersionMatches()?'':'Trickle version conflict';
             $('trickle-update-status').textContent=session?'Finish the transfer before changing Trickle.':sites.remote.file_modifications===false?'WordPress disallows file modifications on the remote site.':!mayUpdate?'Use an administrator or read/write key to update Trickle.':remoteUpdate?.retained?'The remote site has retained state. Clear completed comparisons here, or open remote Trickle to resolve an unfinished transfer. Backups and migration recovery data are kept.':'The installed Trickle files differ between sites. Sync the remote site with this installation.';
             return;
@@ -742,7 +742,7 @@
                     if(!current())break;
                     if(error.retryAfter>0) {
                         state.throttled=true;
-                        status.textContent='The site requested a cooldown. Background comparisons paused. Use Refresh versions to retry after the cooldown.';
+                        status.textContent='The site requested a cooldown. Background comparisons paused. Use Reload site details to retry after the cooldown.';
                         break;
                     }
                     state.failed.add(task.key);
@@ -760,7 +760,7 @@
         $('retained-note').hidden = !session;
         if(changed)$('saved-sites').innerHTML=state.connections.map(site=>`<div class="csm-saved-site" data-saved-site="${esc(site.id)}">
             <input type="radio" name="csm-saved-site" data-select-site="${esc(site.id)}" aria-label="Select ${esc(site.name)}" ${site.id===state.selected?'checked':''}>
-            <div class="csm-saved-site-details"><button type="button" class="csm-connection-name" data-rename-site="${esc(site.id)}" data-connection-control title="Rename connection" aria-label="Rename ${esc(site.name)}">${esc(site.name)}</button>
+            <div class="csm-saved-site-details"><button type="button" class="csm-connection-name" data-rename-site="${esc(site.id)}" data-connection-control title="Rename connection" aria-label="Edit label for ${esc(site.name)}">${esc(site.name)}</button>
             <form data-connection-editor="${esc(site.id)}" hidden><label><span class="screen-reader-text">Connection label</span><input type="text" name="name" value="${esc(site.name)}" maxlength="120" required data-connection-control></label><div class="csm-connection-actions"><button type="submit" data-connection-control>Save</button><button type="button" data-cancel-rename data-connection-control>Cancel</button></div></form>
             <small>${esc(site.url)}</small></div><button type="button" class="csm-remove-connection" data-remove-site="${esc(site.id)}" data-connection-control aria-label="Remove ${esc(site.name)}">Remove</button></div>`).join('');
         $('workspace').hidden=false;renderEndpoints();
@@ -1043,13 +1043,16 @@
         if (!confirm('Regenerate this site’s connection key? Existing connections will stop working until you give them the new code.')) return;
         const result = await api('settings', {pull:$('allow-read').checked, push:$('allow-write').checked, rotate:true}); $('pairing').value = result.pairing; feedback('Connection key regenerated. Copy the new code to reconnect your other sites.');
     }));
-    let connectTimer, connectionTrigger;
+    let connectionTrigger;
     function openConnection(update=false) {
         if(busy || session)return;
         connectionTrigger=document.activeElement;$('site-menu').open=false;
         const peer=update?connectionState.connections.find(site=>site.id===connectionState.selected):null;
-        $('add-site-title').textContent=update?'Update connection':'Add a site';
+        $('add-site-title').textContent=update?'Edit connection code':'Add a site';
         $('remote-name').value=peer?.name || '';$('remote-code').value='';
+        $('connection-dialog').dataset.site=peer?.id || '';
+        $('connection-url').value=peer?.url || '';
+        $('connect-site').textContent=update?'Save changes':'Save connection';
         $('auth-username').value='';$('auth-password').value='';$('auth-remove').checked=false;
         $('auth-remove-label').hidden=!peer?.has_http_auth;$('site-protection').open=!!peer?.has_http_auth;
         $('auth-help').textContent=peer?.has_http_auth?'Site-protection credentials are saved. Leave both fields blank to keep them.':'Use the hosting provider’s site-protection credentials.';
@@ -1110,7 +1113,39 @@
         const form=event.target.closest('[data-connection-editor]');
         if(event.key==='Escape' && form && !busy){event.preventDefault();event.stopPropagation();closeConnectionEditor(form);}
     });
-    $('site-menu-toggle').addEventListener('click',event=>{if(busy || session)event.preventDefault();});
+    function editSelectedConnectionLabel(action) {
+        if(busy || session)return;
+        const peer=connectionState.connections.find(site=>site.id===connectionState.selected);
+        if(!peer)return;
+        const toggle=$('site-menu-toggle');
+        if(action==='edit'){
+            $('site-menu').open=false;
+            toggle.innerHTML=`<input type="text" data-selected-label-input data-connection-control aria-label="Connection label" value="${esc(peer.name)}" maxlength="120" required><button type="button" data-selected-label-action="save" data-connection-control>Save</button><button type="button" data-selected-label-action="cancel" data-connection-control>Cancel</button>`;
+            const input=toggle.querySelector('input');input.focus();input.select();
+        } else if(action==='cancel'){
+            toggle.innerHTML='';renderEndpoints();toggle.querySelector('[data-selected-label-action="edit"]')?.focus();
+        } else if(action==='save'){
+            const input=toggle.querySelector('input'), name=input.value.trim();
+            if(!name){input.focus();input.setCustomValidity('Enter a connection label.');input.reportValidity();return;}
+            input.setCustomValidity('');
+            run(async()=>{
+                await api('rename_connection',{site:peer.id,name});
+                toggle.innerHTML='';renderEndpoints();feedback('Connection label saved.');
+                toggle.querySelector('[data-selected-label-action="edit"]')?.focus();
+            });
+        }
+    }
+    $('site-menu-toggle').addEventListener('click',event=>{
+        const action=event.target.closest('[data-selected-label-action]');
+        if(action || event.target.closest('[data-selected-label-input]') || busy || session)event.preventDefault();
+        if(action)editSelectedConnectionLabel(action.dataset.selectedLabelAction);
+    });
+    $('site-menu-toggle').addEventListener('keydown',event=>{
+        if(!event.target.matches('[data-selected-label-input]'))return;
+        if(event.key==='Enter' || event.key==='Escape'){
+            event.preventDefault();event.stopPropagation();editSelectedConnectionLabel(event.key==='Enter'?'save':'cancel');
+        }
+    });
     document.querySelector('.csm-route').addEventListener('click',event=>{
         if(event.target.closest('[data-add-site]'))openConnection();
         const site=event.target.closest('[data-select-site]');if(site)selectSite(site.dataset.selectSite);
@@ -1119,26 +1154,40 @@
     $('site-menu').addEventListener('keydown',event=>{if(event.key==='Escape'){$('site-menu').open=false;$('site-menu-toggle').focus();event.preventDefault();}});
     $('update-connection').addEventListener('click',()=>openConnection(true));
     $('close-connection').addEventListener('click',()=>$('connection-dialog').close());
-    $('connection-dialog').addEventListener('cancel',()=>{clearTimeout(connectTimer);$('remote-code').value='';});
+    $('connection-dialog').addEventListener('cancel',()=>{$('remote-code').value='';});
     $('connection-dialog').addEventListener('close',()=>{
-        clearTimeout(connectTimer);$('remote-code').value='';$('auth-username').value='';$('auth-password').value='';
+        $('remote-code').value='';$('auth-username').value='';$('auth-password').value='';
         if(connectionTrigger?.isConnected && connectionTrigger.getClientRects().length)connectionTrigger.focus();else if(connectionState.selected)$('site-menu-toggle').focus();
     });
+    function connectionCodeUrl() {
+        const code=$('remote-code').value.trim();
+        let url='';
+        if(/^https?:\/\/\S+\s+[a-f0-9]{64}$/.test(code))url=code.split(/\s+/)[0];
+        else {
+            try{const peer=JSON.parse(atob(code));if(typeof peer?.url==='string' && /^https?:\/\//.test(peer.url) && typeof peer.key==='string' && /^[a-f0-9]{64}$/.test(peer.key))url=peer.url;}
+            catch(_){/* Incomplete input stays local. */}
+        }
+        return url;
+    }
     function connectFromCode() {
         if(!$('connection-dialog').open || session)return;
         const code=$('remote-code').value.trim();
         if(!code){$('connect-status').textContent='Paste a code to connect.';return;}
-        let complete=/^https?:\/\/\S+\s+[a-f0-9]{64}$/.test(code);
-        if(!complete){
-            try{const peer=JSON.parse(atob(code));complete=typeof peer?.url==='string'&&/^https?:\/\//.test(peer.url)&&typeof peer.key==='string'&&/^[a-f0-9]{64}$/.test(peer.key);}
-            catch(_){/* Incomplete input stays local. */}
+        const url=connectionCodeUrl();
+        if(!url){$('connect-status').textContent='Include the site URL and its full private key.';return;}
+        const site=$('connection-dialog').dataset.site;
+        const peer=connectionState.connections.find(peer=>peer.id===site);
+        if(site && (!peer || url.replace(/\/$/,'')!==peer.url.replace(/\/$/,''))){
+            $('connect-status').textContent='This code is for a different URL. Add a new connection instead.';return;
         }
-        if(!complete){$('connect-status').textContent='Include the site URL and its full private key.';return;}
-        if(busy){connectTimer=setTimeout(connectFromCode,200);return;}
+        const name=$('remote-name').value.trim();
+        if(!name){$('connect-status').textContent='Enter a connection label before saving.';$('remote-name').focus();return;}
+        if(busy)return;
         run(async()=>{
             $('connect-status').textContent='Connecting…';
             try{
-                const data={pairing:code,name:$('remote-name').value};
+                const data={pairing:code,name};
+                if(site)data.site=site;
                 if($('auth-remove').checked)data.http_auth={};
                 else if($('auth-username').value || $('auth-password').value)data.http_auth={username:$('auth-username').value,password:$('auth-password').value};
                 const result=await api('connect',data);
@@ -1152,19 +1201,19 @@
         });
     }
     $('remote-code').addEventListener('input',()=>{
-        clearTimeout(connectTimer);$('connect-status').dataset.tone='';
-        $('connect-status').textContent=$('remote-code').value.trim()?'Checking code…':'Paste a code to connect.';
-        if(!$('site-protection').open)connectTimer=setTimeout(connectFromCode,600);
+        $('connect-status').dataset.tone='';
+        const url=connectionCodeUrl();
+        $('connection-url').value=url;
+        $('connect-status').textContent=url?'Review the URL and label, then save the connection.':$('remote-code').value.trim()?'Include the site URL and its full private key.':'Paste a code to connect.';
     });
-    $('site-protection').addEventListener('toggle',()=>{if($('site-protection').open)clearTimeout(connectTimer);});
-    $('connect-site').addEventListener('click',()=>{clearTimeout(connectTimer);connectFromCode();});
+    $('connect-site').addEventListener('click',connectFromCode);
     $('check-remote-update').addEventListener('click', () => run(async () => {
         remoteUpdate = await api('remote_update_info', {site:$('remote-site').value}); renderVersionStatus();
     }));
     async function installLocalBuild() {
         if (!sites?.remote.remote_build_update || !sites.remote.can_update_trickle || session) return;
         await pauseComparisons();
-        $('site-menu').open=false;feedback('Syncing remote Trickle…');
+        $('site-menu').open=false;feedback('Copying Trickle to the remote site…');
         try { await api('update_remote',{site:$('remote-site').value}); }
         catch(error) {
             remoteUpdate={retained:/Finish and discard retained transfers/.test(error.message),syncError:true};renderVersionStatus();
@@ -1196,7 +1245,7 @@
         remoteUpdate=await api('remote_update_info',{site:$('remote-site').value});
         remoteUpdate.retained=!remoteUpdate.ready;renderVersionStatus();
         if(!remoteUpdate.ready)throw new Error(`${cleared} completed comparisons cleared. ${remoteUpdate.reason} Open remote Trickle to resolve the remaining transfer; its recovery data has been kept.`);
-        feedback(`${cleared} completed comparisons cleared. Retry Sync remote Trickle.`);
+        feedback(`${cleared} completed comparisons cleared. Retry Copy Trickle to remote.`);
     }));
     $('install-local-build').addEventListener('click',()=>run(installLocalBuild));
     $('update-remote').addEventListener('click', () => run(async () => {

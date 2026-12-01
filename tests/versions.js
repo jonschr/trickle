@@ -4,6 +4,7 @@ const fs = require('node:fs'), vm = require('node:vm'), path = require('node:pat
 const source = fs.readFileSync(path.join(__dirname, '../assets/admin.js'), 'utf8');
 const controls = {};
 for (const id of ['trickle-versions','trickle-version-status','trickle-update-status','check-remote-update','update-remote','source','destination','site-menu-toggle','site-menu','update-connection','install-local-build','clear-update-comparisons','open-remote-trickle']) controls[id] = {classList:{toggle(name,on){this[name]=on;}}};
+controls['site-menu-toggle'].querySelector=()=>null;
 let menuParent;const siteMenu=controls['site-menu'];
 const document={activeElement:null};siteMenu.contains=node=>node!==null && node===document.activeElement;
 for(const id of ['source','destination']){
@@ -32,7 +33,7 @@ console.log('Version UI checks passed: mismatches, permissions, eligible update,
 
 // Same version numbers can still refer to different development builds.
 c.session=null;c.remoteUpdate=null;c.sites.local.trickle_build='local-build';c.sites.remote={plugin_version:c.sites.local.plugin_version,remote_build_update:1,trickle_build:'old-build',can_update_trickle:true};
-c.renderVersionStatus();assert.equal(c.versionsMatch(),false);assert.equal(controls['trickle-version-status'].textContent,'Trickle version conflict');assert.equal(controls['update-remote'].hidden,false);assert.equal(controls['update-remote'].textContent,'Sync remote Trickle');assert.equal(controls['install-local-build'].hidden,false);
+c.renderVersionStatus();assert.equal(c.versionsMatch(),false);assert.equal(controls['trickle-version-status'].textContent,'Trickle version conflict');assert.equal(controls['update-remote'].hidden,false);assert.equal(controls['update-remote'].textContent,'Copy Trickle to remote');assert.equal(controls['install-local-build'].hidden,false);
 c.sites.remote.trickle_build='local-build';c.renderVersionStatus();assert(c.versionsMatch());assert.equal(controls['trickle-versions'].hidden,true);assert.equal(controls['install-local-build'].hidden,false,'Matching sites still offer installation from the remote menu');
 c.busy=true;c.renderVersionStatus();assert.equal(controls['install-local-build'].disabled,true);
 console.log('Local-build UI checks passed: same-version mismatch, one-click action, matching builds and busy guard.');

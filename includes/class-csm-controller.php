@@ -1597,7 +1597,9 @@ final class CSM_Controller {
 			$peer  = CSM_Plugin::parse_pairing( $data['pairing'] ?? '' );
 			$id    = self::site_id( $peer['url'] );
 			$peers = self::peers();
-			$auth  = array_key_exists( 'http_auth', $data ) ? $data['http_auth'] : ( $peers[ $id ]['http_auth'] ?? array() );
+			if ( isset( $data['site'] ) && ( ! is_string( $data['site'] ) || ! isset( $peers[ $data['site'] ] ) || $data['site'] !== $id ) ) {
+				throw new RuntimeException( 'This code is for a different URL. Add a new connection instead.' ); }
+			$auth = array_key_exists( 'http_auth', $data ) ? $data['http_auth'] : ( $peers[ $id ]['http_auth'] ?? array() );
 			if ( ! is_array( $auth ) ) {
 				throw new RuntimeException( 'Invalid HTTP Basic Auth settings.' ); }
 			CSM_Transport::http_auth( $auth );

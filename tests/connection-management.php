@@ -11,6 +11,7 @@ function site_url(){return 'https://local.test';}
 function home_url(){return site_url();}
 function wp_salt($scheme){return 'fixture';}
 function sanitize_text_field($value){return strip_tags($value);}
+class CSM_Plugin { static function parse_pairing($code){return ['url'=>$code];} }
 class CSM_Transport {
     static function url($url){return rtrim($url,'/');}
     static function request(...$args){throw new LogicException('Connection management must stay local.');}
@@ -23,6 +24,12 @@ $a=['url'=>'https://a.test','http_auth'=>['username'=>'fixture-private-user','pa
 $b=['url'=>'https://b.test','key'=>'fixture-private-b','name'=>'B','icon'=>'','instance_fingerprint'=>''];
 $aid=CSM_Controller::site_id($a['url']);$bid=CSM_Controller::site_id($b['url']);$a['id']=$aid;$b['id']=$bid;
 $options['_csm_peers']=[$aid=>$a,$bid=>$b];$options['_csm_peer']=$a;
+foreach(['https://different.test', $b['url']] as $url){
+    $before=$options;
+    try{$call('connect',['site'=>$aid,'pairing'=>$url]);throw new LogicException('Changed an existing connection URL.');}catch(RuntimeException $e){}
+    $check($options===$before,'Rejected connection update mutated state.');
+}
+
 $options['_csm_backups']=['keep-backup'];$options['_csm_recents']=['keep-history'=>['remote_url'=>$a['url']]];
 $result=$call('rename_connection',['site'=>$aid,'name'=>' <b>Harrison dev</b> ','url'=>'https://attacker.test','key'=>'changed']);
 $check($options['_csm_peers'][$aid]===array_replace($a,['name'=>'Harrison dev']),'Rename changed immutable connection data.');

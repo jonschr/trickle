@@ -1,5 +1,12 @@
 # Changes
 
+## 1.0.1 — 2026-12-01
+
+- Require a connection label and an explicit save after pasting a connection code; preview the fixed site URL before saving.
+- Edit saved connection labels directly in the selected-site row, with Save/Cancel and Enter/Escape support. Keep connection URLs unchanged when updating credentials.
+- Show full site URLs in transfer setup with left alignment and responsive wrapping; refine inline-edit styling.
+- Clarify connection actions: Copy Trickle to remote, Edit connection code, and Reload site details.
+
 ## 1.0.0 — 2026-11-23
 
 - Complete the first-party WordPress standards pass with documented migration API exceptions, class-file organization, and smaller escaped settings markup.

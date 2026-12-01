@@ -455,3 +455,40 @@ body.tools_page_trickle .wrap.csm {
 @media (max-width: 580px) {
     .csm .csm-panels .csm-panel-disclosure .csm-component-total { grid-column: 3; grid-row: 1; }
 }
+
+/* Keep connection addresses visible while the label remains the site selector. */
+.csm .csm-route .csm-site-identity > small { display:block; overflow-wrap:anywhere; color:var(--csm-muted); }
+.csm .csm-remote-endpoint .csm-site-identity { display:block; }
+.csm .csm-remote-endpoint .csm-site-identity > strong { display:none; }
+.csm .csm-route .csm-site-menu { margin-top:var(--csm-space-1); }
+.csm .csm-route .csm-remote-endpoint dd { display:flex; flex-direction:column; align-items:stretch; text-align:left; }
+.csm .csm-remote-endpoint .csm-site-menu { order:-1; }
+
+.csm .csm-site-menu > summary { gap:var(--csm-space-2); }
+.csm .csm-site-menu > summary button { border:0; background:none; color:inherit; font:inherit; padding:0; cursor:pointer; text-align:left; }
+.csm .csm-site-menu > summary [data-selected-label-action="edit"] { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.csm .csm-site-menu > summary [data-selected-label-action="edit"]:hover { text-decoration:underline; }
+.csm .csm-site-menu > summary input {
+    flex:1;
+    width:0;
+    min-width:0;
+    min-height:0;
+    height:calc(var(--csm-control-height) - var(--csm-space-2));
+    margin:0;
+    padding:0 var(--csm-space-2);
+    border:0;
+    border-radius:var(--csm-radius);
+    background:var(--csm-selected);
+    color:var(--csm-ink);
+    font:inherit;
+    box-shadow:none;
+}
+.csm .csm-site-menu > summary input:focus {
+    background:color-mix(in srgb, var(--csm-accent) 8%, var(--csm-surface));
+    outline:0;
+    box-shadow:none;
+}
+.csm .csm-site-menu > summary input:focus-visible { outline:1px solid var(--csm-accent); outline-offset:-1px; }
+.csm .csm-site-menu > summary:has([data-selected-label-input]) { cursor:default; }
+.csm .csm-site-menu > summary:has([data-selected-label-input]):hover { background:transparent; }
+.csm .csm-site-menu > summary button:not([data-selected-label-action="edit"]) { font-size:var(--csm-text-small); color:var(--csm-accent); }
