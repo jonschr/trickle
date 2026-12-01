@@ -1,6 +1,9 @@
 /* Source-size cell fills and byte sorting stay independent of destination sizes. */
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const code=fs.readFileSync(__dirname+'/../assets/admin.js','utf8'),controls={tables:{},'table-order':{}};
+let tableScroll=null,tableHtml='';
+controls.tables.querySelector=()=>tableScroll;
+Object.defineProperty(controls.tables,'innerHTML',{get:()=>tableHtml,set(value){tableHtml=value;tableScroll={scrollTop:0,scrollLeft:0};}});
 const src={name:'Source',prefix:'wp_',tables:[{id:'wp_a_small',name:'wp_a_small',bytes:100,rows:900000,engine:'InnoDB'},{id:'wp_z_large',name:'wp_z_large',bytes:300*1048576,rows:500000,engine:'InnoDB'}]};
 const dst={name:'Destination',prefix:'other_',tables:[{id:'other_z_large',bytes:150*1048576,rows:250000}]};
 const context={$:id=>controls[id],direction:()=> 'push',source:()=>src,destination:()=>dst,siteLabel:s=>s.name,session:null,tableSort:{key:'source_bytes',descending:true},selectAll:()=>'',document:{querySelectorAll:()=>[{value:'wp_a_small'}]}};
@@ -69,3 +72,7 @@ for(const mode of ['push','pull']){
  assert((contextLine.indexOf('Destination:')<contextLine.indexOf('Source:'))===(mode==='pull'));
 }
 console.log('PASS Table headings, values and site labels follow card order in both directions.');
+
+const previousScroll=controls.tables.querySelector();previousScroll.scrollTop=480;previousScroll.scrollLeft=160;
+context.renderTables();const nextScroll=controls.tables.querySelector();assert.notEqual(previousScroll,nextScroll);assert.equal(nextScroll.scrollTop,480);assert.equal(nextScroll.scrollLeft,160);
+console.log('PASS Database table rebuilds preserve both scroll axes.');

@@ -1,5 +1,12 @@
 <?php
-/** Read-only replacement checks; run with wp eval-file after loading Trickle. */
+/** Read-only replacement checks; run with wp eval-file or pass a WordPress core directory. */
+if (!defined('ABSPATH') && !empty($argv[1])) {
+    define('ABSPATH', rtrim(realpath($argv[1]), '/').'/');
+    define('WPINC', 'wp-includes');
+    require ABSPATH.WPINC.'/functions.php';
+    require __DIR__.'/../includes/class-csm-support.php';
+    require __DIR__.'/../includes/class-csm-database.php';
+}
 if (!defined('ABSPATH') || !class_exists('CSM_Support')) { throw new RuntimeException('Load WordPress and Trickle first.'); }
 $checks = 0;
 $check = static function (bool $ok, string $label) use (&$checks): void {
@@ -40,3 +47,26 @@ $check(json_decode(CSM_Support::replace($json,$defaults),true)['url']==='https:/
 $nested = serialize(['json'=>$json,'url'=>'http://source.test/site/x']);
 $v=unserialize(CSM_Support::replace($nested,$defaults));
 $check(json_decode($v['json'],true)['url']==='https://target.test/site/a' && $v['url']==='https://target.test/site/x','Escaped URL replacements preserve enclosing serialization lengths');
+
+// WP Migrate DB retained slash-escaped serialized find/replace settings inside another serialized option.
+$legacy = addslashes(serialize(['replace_old'=>['https://source.test','/www/'],'replace_new'=>['https://old-local.test', '/old/local/'], 'edge'=>"quote' and \\ and \0"]));
+$record = serialize(['find_replace_pairs'=>$legacy,'untouched'=>"quote' and \\ and \0"]);
+$rewritten = CSM_Support::replace($record, $pairs);
+$outer = unserialize($rewritten, ['allowed_classes'=>false]);
+$inner = unserialize(stripslashes($outer['find_replace_pairs']), ['allowed_classes'=>false]);
+$check($inner['replace_old'] === ['https://destination.test','/local/'], 'Nested slash-escaped serialization rewrites URLs and filesystem paths');
+$check($outer['untouched'] === "quote' and \\ and \0", 'Nested escaped replacement preserves unrelated quotes, backslashes and NUL bytes');
+$check($inner['edge'] === "quote' and \\ and \0", 'Slash-escaped payload preserves quotes, backslashes and NUL bytes');
+$check($outer['find_replace_pairs'] === addslashes(serialize($inner)), 'Nested serialization retains its exact slash-escaping convention');
+$check(CSM_Support::replace($legacy, []) === $legacy, 'Disabled replacement preserves slash-escaped values');
+$escapedObject = addslashes(serialize(new Trickle_Replacement_Fixture()));
+$rewrittenObject = CSM_Support::replace($escapedObject, $pairs);
+$object = (array)unserialize(stripslashes($rewrittenObject), ['allowed_classes'=>false]);
+$check($object['url'] === 'https://destination.test/object' && empty($GLOBALS['trickle_replacement_wakeup']), 'Slash-escaped object rewriting does not instantiate objects');
+$threw = false;
+try { CSM_Support::replace(addslashes($targeted), $pairs); } catch (RuntimeException $e) { $threw = true; }
+$check($threw, 'Targeted malformed slash-escaped serialization still stops safely');
+
+$valid = serialize(['url'=>"https://source.test/\\\\cache",'quote'=>'"']);
+$expected = ['url'=>"https://destination.test/\\\\cache",'quote'=>'"'];
+$check(unserialize(CSM_Support::replace($valid, $pairs), ['allowed_classes'=>false]) === $expected, 'Valid ordinary serialization keeps literal escaping rather than using the fallback');

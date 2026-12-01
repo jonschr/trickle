@@ -42,6 +42,7 @@ def main():
         if not (core / "wp-includes/pluggable.php").is_file():
             parser.error("--wordpress-core must contain WordPress core files; wp-config is never loaded")
         commands.append(["php", "tests/controller-cookies.php", str(core)])
+        commands.append(["php", "tests/replacements.php", str(core)])
         commands += [["php", "tests/security-core.php", str(core), mode]
                      for mode in ["admin", "ajax", "anonymous", "invalid", "bad-nonce"]]
     commands.append([sys.executable, "tests/security.py"])

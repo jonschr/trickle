@@ -22,6 +22,15 @@ try{
  check($plugins['trickle']['protected']&&!isset($plugins['trickle']['protected_reason']),'Trickle keeps its separate protection');
  check($inventory['themes'][0]['protected']&&str_contains($inventory['themes'][0]['protected_reason'],'theme'),'Themes receive the same protection');
  check(str_contains(CSM_Files::transfer_block_reason(WP_PLUGIN_DIR.'/plain','plugins/plain',0),'timed out'),'Expired scans fail closed with an honest reason');
+ mkdir(WP_PLUGIN_DIR.'/plain/.git');
+ $gitInventory=CSM_Files::inventory(false,false);$gitPlugins=array_column($gitInventory['plugins'],null,'id');
+ check($gitPlugins['plain']['git']&&!$gitPlugins['plain']['protected'],'A Git directory is advertised separately from mandatory transfer blocking');
+ check($gitPlugins['linked']['git'],'Linked components advertise Git metadata at their real target');
+ rmdir(WP_PLUGIN_DIR.'/plain/.git');mkdir(WP_PLUGIN_DIR.'/plain/lib');file_put_contents(WP_PLUGIN_DIR.'/plain/lib/.git','gitdir: /fixture/worktree');
+ $gitPlugins=array_column(CSM_Files::inventory(false,false)['plugins'],null,'id');check($gitPlugins['plain']['git'],'Nested worktree Git markers appear in the component inventory');
+ unlink(WP_PLUGIN_DIR.'/plain/lib/.git');rmdir(WP_PLUGIN_DIR.'/plain/lib');
+ mkdir($dir.'/themes/.git');$gitThemes=CSM_Files::inventory(false,false)['themes'];check($gitThemes[0]['git'],'Theme repositories inherited from an ancestor appear in the inventory');rmdir($dir.'/themes/.git');
+
  $selection=CSM_Files::selection(['plugins'=>['plain'],'themes'=>[]]);check($selection['plugins']===['plain'],'Safe plugin selection still works');
  foreach(['nested','linked','broken']as$id){$rejected=false;try{CSM_Files::selection(['plugins'=>[$id],'themes'=>[]]);}catch(RuntimeException$e){$rejected=str_contains($e->getMessage(),'contains symlinks');}check($rejected,$id.' is rejected before packaging, including direct API selections');}
  unlink(WP_PLUGIN_DIR.'/nested/deep/link.php');$fresh=array_column(CSM_Files::inventory(false,false)['plugins'],null,'id');check(!$fresh['nested']['protected'],'Removing a symlink unlocks the next fresh inventory');

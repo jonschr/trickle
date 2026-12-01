@@ -1,7 +1,12 @@
 /* Exercise real row rendering and presentation helpers; no sites or network. */
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const code=fs.readFileSync(__dirname+'/../assets/admin.js','utf8');
-const controls={plugins:{},themes:{}};
+const controls={};
+for(const kind of ['plugins','themes']){
+ let html='',scroll=null;
+ controls[kind]={querySelector:()=>scroll};
+ Object.defineProperty(controls[kind],'innerHTML',{get:()=>html,set(value){html=value;scroll={scrollTop:0,scrollLeft:0};}});
+}
 const local={name:'This site',plugins:[{id:'up',name:'Upgrade plugin',version:'1.9',active:true},{id:'down',name:'Downgrade plugin',version:'2.1',active:false}],themes:[{id:'parent',version:'1.0',active:false},{id:'child',version:'1.0',parent:'parent',active:true}]};
 const remote={name:'Saved remote',plugins:[{id:'up',name:'Upgrade plugin',version:'1.10',version_order:1,active:false},{id:'down',name:'Downgrade plugin',version:'2.0',version_order:-1,active:true},{id:'new',name:'New plugin',version:'1.0',active:true}],themes:[{id:'parent',name:'Parent',version:'1.1',version_order:1,active:false},{id:'child',name:'Child',version:'1.0',version_order:0,parent:'parent',active:true}]};
 let pull=true;
@@ -59,3 +64,45 @@ local.plugins[0].metadata_signature=remote.plugins[0].metadata_signature='same-s
 context.components('plugins');assert.match(controls.plugins.innerHTML,/Size and timestamps match/);
 assert(!controls.plugins.innerHTML.includes('Source hash'));
 console.log('PASS Metadata matches do not require equal version labels or expose content-hash controls.');
+
+// Local destination Git must be visible even when the remote source has no Git metadata.
+for(const kind of ['plugins','themes']){
+ const id=local[kind][0].id;local[kind][0].git=true;pull=true;context.components(kind);
+ let row=controls[kind].innerHTML.split('class="csm-component csm-code-component"').find(row=>row.includes(`value="${id}"`));
+ assert.match(row,/Git-protected · skipped/);assert.match(row,/Git repository on the destination/);assert.match(row,/data-protected="true"[^>]* disabled/);assert.match(row,/data-include-git=/);
+ remote[kind].find(item=>item.id===id).include_git=true;context.components(kind);
+ row=controls[kind].innerHTML.split('class="csm-component csm-code-component"').find(row=>row.includes(`value="${id}"`));
+ assert.match(row,/data-protected="false"/);assert.match(row,/Git review required/);assert(!row.includes('data-include-git='));
+ delete remote[kind].find(item=>item.id===id).include_git;delete local[kind][0].git;
+}
+pull=true;remote.plugins[0].git=true;context.components('plugins');assert.match(controls.plugins.innerHTML,/Git repository on the source/);
+pull=false;context.components('plugins');assert.match(controls.plugins.innerHTML,/Git repository on the destination/);
+remote.plugins[0].git=false;local.plugins[0].git=true;context.components('plugins');assert(!controls.plugins.innerHTML.includes('Git-protected'));
+local.plugins[0].git=false;
+remote.plugins[0].include_git=true;restoreContext.source=()=>remote;rebuilt=[];restoreContext.restoreSelection({plugins:[],themes:[],tables:[],media:'none'},false);assert.equal(remote.plugins[0].include_git,undefined);assert(rebuilt.includes('plugins'));
+console.log('PASS Git destination protection on push/pull, Git source protection on pull, explicit unlock, and approval reset for saved settings.');
+
+// Explicit Git selection approval must be confirmed, preserve other choices and respect busy/session guards.
+const gitItem={id:'git',name:'Development plugin'},gitInput={value:'git',dataset:{protected:'true'},checked:false,focus(){this.focused=true;}},otherInput={value:'ordinary',dataset:{},checked:true};
+let gitClick,gitConfirm=false;
+const gitControls={workspace:{addEventListener(type,fn){gitClick=fn;}},recent:{value:'saved'}};
+const gitContext={busy:false,session:null,$:id=>gitControls[id],source:()=>({plugins:[gitItem]}),confirm:()=>gitConfirm,document:{querySelectorAll:()=>[gitInput,otherInput]},components(){gitInput.dataset.protected='false';},lockSelection(){},updateSelection(){}};
+vm.createContext(gitContext);
+const gitStart=code.indexOf("    $('workspace').addEventListener('click', event => {\n        const button=event.target.closest('[data-include-git]');");
+const gitEnd=code.indexOf("    $('workspace').addEventListener('click', event => {\n        const button=event.target.closest('[data-follow-links]');",gitStart);
+vm.runInContext(code.slice(gitStart,gitEnd),gitContext);
+const gitEvent={target:{closest:()=>({dataset:{gitKind:'plugins',includeGit:'git'}})},preventDefault(){},stopPropagation(){}};
+gitClick(gitEvent);assert.equal(gitItem.include_git,undefined);assert(!gitInput.checked);
+gitConfirm=true;gitClick(gitEvent);assert.equal(gitItem.include_git,true);assert(gitInput.checked&&otherInput.checked&&gitInput.focused);assert.equal(gitControls.recent.value,'');
+delete gitItem.include_git;gitContext.busy=true;gitClick(gitEvent);assert.equal(gitItem.include_git,undefined);
+gitContext.busy=false;gitContext.session={id:'retained'};gitClick(gitEvent);assert.equal(gitItem.include_git,undefined);
+console.log('PASS Git opt-in confirmation, retained selection, keyboard focus and busy/retained-transfer guards.');
+
+pull=true;local.plugins[0].git=true;context.session={selection:{git_overrides:['plugins/'+local.plugins[0].id]}};context.components('plugins');assert.match(controls.plugins.innerHTML,/Git included/);assert.match(controls.plugins.innerHTML,/Inclusion approved for this transfer/);assert(!controls.plugins.innerHTML.includes('data-include-git='));context.session=null;local.plugins[0].git=false;
+console.log('PASS Reloaded retained transfers display their server-approved Git inclusion.');
+
+for(const kind of ['plugins','themes']){
+ context.components(kind);const previous=controls[kind].querySelector();previous.scrollTop=650;previous.scrollLeft=125;
+ context.components(kind);const next=controls[kind].querySelector();assert.notEqual(next,previous);assert.equal(next.scrollTop,650);assert.equal(next.scrollLeft,125);
+}
+console.log('PASS Plugin/theme rebuilds preserve vertical and horizontal scroll across replaced containers.');

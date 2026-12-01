@@ -666,10 +666,22 @@ final class CSM_Support {
 		// Parse serialized strings without instantiating PHP objects or executing __wakeup().
 		if ( is_serialized( $text ) ) {
 			$offset = 0;
-			$result = self::serialized( $text, $offset, $pairs );
-			if ( strlen( $text ) !== $offset ) {
-				throw new RuntimeException( 'Unexpected trailing serialized data.' ); }
-			return $result;
+			try {
+				$result = self::serialized( $text, $offset, $pairs );
+				if ( strlen( $text ) !== $offset ) {
+					throw new RuntimeException( 'Unexpected trailing serialized data.' ); }
+				return $result;
+			} catch ( RuntimeException $error ) {
+				// Legacy migration settings can contain addslashes() of a serialized value.
+				$plain = stripslashes( $text );
+				if ( $plain === $text || addslashes( $plain ) !== $text || ! is_serialized( $plain ) ) {
+					throw $error; }
+				$offset = 0;
+				$result = self::serialized( $plain, $offset, $pairs );
+				if ( strlen( $plain ) !== $offset ) {
+					throw new RuntimeException( 'Unexpected trailing serialized data.' ); }
+				return addslashes( $result );
+			}
 		}
 		return $replaced;
 	}

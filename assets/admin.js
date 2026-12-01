@@ -269,6 +269,8 @@
     }
     function components(kind) {
         if (kind === 'tables') { renderTables(); return; }
+        const previousScroll=$(kind).querySelector('.csm-code-scroll');
+        const scrollTop=previousScroll?.scrollTop || 0, scrollLeft=previousScroll?.scrollLeft || 0;
         const src=source(), dst=destination(), lookup=new Map(dst[kind].map(item=>[item.id,item]));
         const pull=direction()==='pull';
         const headings=[`<span>Source<strong>${esc(siteLabel(src))}</strong></span>`,`<span>Destination<strong>${esc(siteLabel(dst))}</strong></span>`];
@@ -276,17 +278,29 @@
         let html=`<div class="csm-code-scroll" tabindex="0" role="region" aria-label="${kind} comparison"><div class="csm-code-table"><div class="csm-columns csm-code-columns">${selectAll(kind)}${headings.join('')}</div>`;
         for (const entry of src[kind]) {
             const item={...entry}; if(item.symlinks && item.follow_symlinks){item.protected=false;delete item.protected_reason;}
-            const target=lookup.get(item.id), change=versionChange(item,target);
+            const target=lookup.get(item.id);
+            const gitProtected=!!target?.git || pull && !!item.git;
+            const gitApproved=item.include_git || (session?.selection?.git_overrides || []).some(path=>path===`${kind}/${item.id}` || path===kind || path.startsWith(`${kind}/${item.id}/`));
+            if(gitProtected && !item.protected && !gitApproved){
+                item.protected=true;item.git_protected=true;
+                item.protected_reason=`Git repository on ${target?.git?'the destination':'the source'}. Skipped by default.`;
+            }
+            if(gitProtected && gitApproved && !item.protected)item.protected_reason=session?'Git repository. Inclusion approved for this transfer.':'Git repository. Inclusion requires transfer review.';
+            const change=versionChange(item,target);
             const matching=!!target && !!item.metadata_signature && item.metadata_signature===target.metadata_signature;
-            const label=matching?'Size and timestamps match':change.kind==='same'?(item.metadata_signature && target?.metadata_signature?'Files differ':'Metadata not compared'):change.label;
-            const tone=matching?'same':change.kind==='same'?'different':change.kind;
+            const label=item.git_protected?'Git-protected · skipped':gitProtected && !item.protected?(session?'Git included':'Git review required'):matching?'Size and timestamps match':change.kind==='same'?(item.metadata_signature && target?.metadata_signature?'Files differ':'Metadata not compared'):change.label;
+            const tone=item.protected?'protected':matching?'same':change.kind==='same'?'different':change.kind;
             const sourceCell=`<span class="csm-source-version"><span>${esc(item.version || '?')}</span></span>`;
-            const destinationCell=`<span class="csm-destination-version"><span>${target && target.version!==item.version?`<del>${esc(target.version || '?')}</del> `:!target?'<del>Not installed</del> ':''}<b data-incoming="${esc(item.version || '?')}" data-installed="${esc(target?.version || 'Not installed')}">${esc(item.version || '?')}</b></span><small data-change-label="${esc(label)}">${esc(label)}</small>${item.protected_reason?`<span class="csm-blocked-reason">${esc(item.protected_reason)}${item.symlinks?`<button type="button" class="button-link csm-follow-links" data-follow-links="${esc(item.id)}" data-follow-kind="${kind}">Include linked files</button>`:''}</span>`:''}</span>`;
+            const destinationCell=`<span class="csm-destination-version"><span>${target && target.version!==item.version?`<del>${esc(target.version || '?')}</del> `:!target?'<del>Not installed</del> ':''}<b data-incoming="${esc(item.version || '?')}" data-installed="${esc(target?.version || 'Not installed')}">${esc(item.version || '?')}</b></span><small data-change-label="${esc(label)}">${esc(label)}</small>${item.protected_reason?`<span class="csm-blocked-reason">${esc(item.protected_reason)}${item.git_protected?`<button type="button" class="button-link" data-include-git="${esc(item.id)}" data-git-kind="${kind}" ${busy || session?'disabled':''}>Include Git files</button>`:''}${item.symlinks?`<button type="button" class="button-link csm-follow-links" data-follow-links="${esc(item.id)}" data-follow-kind="${kind}">Include linked files</button>`:''}</span>`:''}</span>`;
             html+=`<div class="csm-component csm-code-component" data-change="${tone}"><label class="csm-component-identity"><input type="checkbox" data-kind="${kind}" data-protected="${!!item.protected}" aria-label="Transfer ${esc(item.name)}" value="${esc(item.id)}" ${item.protected?'disabled':''}><strong>${esc(item.name)}</strong></label>${pull?destinationCell+sourceCell:sourceCell+destinationCell}</div>`;
         }
         $(kind).innerHTML=html+'</div></div>';
+        const nextScroll=$(kind).querySelector('.csm-code-scroll');
+        nextScroll.scrollTop=scrollTop;nextScroll.scrollLeft=scrollLeft;
     }
     function renderTables() {
+        const previousScroll=$('tables').querySelector('.csm-table-scroll');
+        const scrollTop=previousScroll?.scrollTop || 0, scrollLeft=previousScroll?.scrollLeft || 0;
         const selected = new Set([...document.querySelectorAll('input[data-kind="tables"]:checked')].map(input => input.value));
         const src = source(), dst = destination();
         const lookup = new Map(dst.tables.map(item => [item.id.slice(dst.prefix.length), item]));
@@ -325,6 +339,8 @@
             const destinationCell=`<td class="csm-table-destination">${pill(target)}</td>`;
             return `<tr><th scope="row"><label><input type="checkbox" data-kind="tables" value="${esc(item.id)}" aria-label="Transfer ${esc(item.name)}" ${selected.has(item.id) ? 'checked' : ''} ${session ? 'disabled' : ''}><strong>${esc(item.name)}</strong></label></th><td class="csm-table-engine">${esc(item.engine)}</td>${pull?destinationCell+sourceCell:sourceCell+destinationCell}</tr>`;
         }).join('') || '<tr><td colspan="4">No database tables found on the source site.</td></tr>'}</tbody></table></div>`;
+        const nextScroll=$('tables').querySelector('.csm-table-scroll');
+        nextScroll.scrollTop=scrollTop;nextScroll.scrollLeft=scrollLeft;
     }
     function updateSelection() {
         const counts = {};
@@ -734,7 +750,7 @@
                         task.item.metadata_signature=result.source;
                         const target=dst[task.kind].find(item=>item.id===task.item.id);if(target)target.metadata_signature=result.destination;
                         const selected=new Set([...document.querySelectorAll(`input[data-kind="${task.kind}"]:checked`)].map(e=>e.value));
-                        components(task.kind);document.querySelectorAll(`input[data-kind="${task.kind}"]`).forEach(input=>input.checked=selected.has(input.value));
+                        components(task.kind);document.querySelectorAll(`input[data-kind="${task.kind}"]`).forEach(input=>input.checked=input.dataset.protected!=='true' && selected.has(input.value));
                         status.textContent='File sizes and modification times compared. Changes are checked again before transferring.';
                         lockSelection();updateSelection();
                     } else status.textContent=`${Number(result.stats?.files_selected || 0).toLocaleString()} media files new or different. Checked again before transfer.`;
@@ -804,7 +820,7 @@
         presetChosen=true;
         if (!session && sites) for (const kind of ['plugins','themes']) {
             let changed=false;
-            for (const item of source()[kind]) { if (item.follow_symlinks) { delete item.follow_symlinks; changed=true; } }
+            for (const item of source()[kind]) { if (item.follow_symlinks || item.include_git) { delete item.follow_symlinks; delete item.include_git; changed=true; } }
             if (changed) components(kind);
         }
         if (strict) {
@@ -1279,7 +1295,7 @@
                 do { result=await api('compare_component',{site:$('remote-site').value,direction:direction(),kind,component:item.id,comparison}); } while(result.continue);
                 item.metadata_signature=result.source;target.metadata_signature=result.destination;
             }
-            components(kind);document.querySelectorAll(`input[data-kind="${kind}"]`).forEach(e=>e.checked=checked.has(e.value));
+            components(kind);document.querySelectorAll(`input[data-kind="${kind}"]`).forEach(e=>e.checked=e.dataset.protected!=='true' && checked.has(e.value));
             $('hash-status-'+kind).textContent='Matching files have equal sizes and modification times.';updateSelection();
         });
     });
@@ -1342,8 +1358,22 @@
         const id = event.target.value, theme = source().themes.find(item => item.id === id);
         if (theme?.parent && event.target.checked) {
             const parent = [...document.querySelectorAll('input[data-kind="themes"]')].find(input => input.value === theme.parent);
-            if (parent) parent.checked = true;
+            if (parent && parent.dataset.protected!=='true') parent.checked = true;
         }
+    });
+    $('workspace').addEventListener('click', event => {
+        const button=event.target.closest('[data-include-git]');
+        if(!button)return;
+        event.preventDefault();event.stopPropagation();
+        if(busy || session)return;
+        const kind=button.dataset.gitKind,id=button.dataset.includeGit;
+        const item=source()[kind].find(item=>item.id===id);
+        if(!item || !confirm(`Allow selecting ${item.name}? Git-controlled files can be replaced. You must also approve the Git folder in the transfer review.`))return;
+        const checked=new Set([...document.querySelectorAll(`input[data-kind="${kind}"]:checked`)].map(input=>input.value));
+        checked.add(id);item.include_git=true;components(kind);
+        document.querySelectorAll(`input[data-kind="${kind}"]`).forEach(input=>{input.checked=input.dataset.protected!=='true' && checked.has(input.value);});
+        [...document.querySelectorAll(`input[data-kind="${kind}"]`)].find(input=>input.value===id)?.focus();
+        $('recent').value='';lockSelection();updateSelection();
     });
     $('workspace').addEventListener('click', event => {
         const button=event.target.closest('[data-follow-links]');

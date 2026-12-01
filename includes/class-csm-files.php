@@ -206,8 +206,9 @@ final class CSM_Files {
 	 * @param string $path Filesystem path checked or operated on by this helper.
 	 * @param string $relative Content-relative path subject to exclusion and link policies.
 	 * @param float  $deadline Absolute monotonic traversal deadline, or null to use the current budget.
+	 * @param bool   &$git Whether this component contains Git metadata.
 	 */
-	public static function transfer_block_reason( string $path, string $relative, float $deadline ): string {
+	public static function transfer_block_reason( string $path, string $relative, float $deadline, bool &$git = false ): string {
 		if ( self::excluded( $relative ) ) {
 			return ''; }
 		$component = str_starts_with( $relative, 'plugins/' ) ? 'plugin' : 'theme';
@@ -219,9 +220,10 @@ final class CSM_Files {
 			return 'Cannot check unreadable files for symlinks.'; }
 		if ( ! is_dir( $path ) ) {
 			return ''; }
+		$git = $git || file_exists( $path . '/.git' ) || is_link( $path . '/.git' );
 		try {
 			foreach ( new FilesystemIterator( $path, FilesystemIterator::SKIP_DOTS ) as $entry ) {
-				$reason = self::transfer_block_reason( $entry->getPathname(), $relative . '/' . $entry->getFilename(), $deadline );
+				$reason = self::transfer_block_reason( $entry->getPathname(), $relative . '/' . $entry->getFilename(), $deadline, $git );
 				if ( '' !== $reason ) {
 					return $reason; }
 			}
@@ -262,7 +264,14 @@ final class CSM_Files {
 				'active'    => in_array( $file, $active_plugins, true ),
 				'protected' => basename( dirname( CSM_FILE ) ) === $id,
 			);
-			$reason         = $plugins[ $id ]['protected'] ? '' : self::transfer_block_reason( WP_PLUGIN_DIR . '/' . $id, 'plugins/' . $id, $deadline );
+
+			$path     = WP_PLUGIN_DIR . '/' . $id;
+			$resolved = realpath( $path );
+			$git      = self::git_ancestor( false !== $resolved ? $resolved : $path );
+			$reason   = $plugins[ $id ]['protected'] ? '' : self::transfer_block_reason( $path, 'plugins/' . $id, $deadline, $git );
+
+			$plugins[ $id ]['git'] = $git;
+
 			if ( '' !== $reason ) {
 				$plugins[ $id ]['protected']        = true;
 				$plugins[ $id ]['protected_reason'] = $reason;
@@ -280,7 +289,14 @@ final class CSM_Files {
 				'parent'  => $theme->get( 'Template' ),
 				'active'  => in_array( $id, $active_themes, true ),
 			);
-			$reason     = self::transfer_block_reason( $theme->get_theme_root() . '/' . $id, 'themes/' . $id, $deadline );
+
+			$path     = $theme->get_theme_root() . '/' . $id;
+			$resolved = realpath( $path );
+			$git      = self::git_ancestor( false !== $resolved ? $resolved : $path );
+			$reason   = self::transfer_block_reason( $path, 'themes/' . $id, $deadline, $git );
+
+			$themes[ array_key_last( $themes ) ]['git'] = $git;
+
 			if ( '' !== $reason ) {
 				$themes[ array_key_last( $themes ) ] += array(
 					'protected'        => true,

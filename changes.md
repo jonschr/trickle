@@ -1,5 +1,14 @@
 # Changes
 
+## 1.0.3 — 2026-12-01
+
+- Handle legacy slash-escaped serialized settings, including nested WP Migrate DB find/replace state, without stopping database staging during URL or path replacement.
+- Preserve escaping and serialized string lengths without instantiating PHP objects; continue rejecting malformed targeted data.
+- Add replacement regressions to the core-aware offline test suite.
+- Preserve vertical and horizontal scroll positions when plugin, theme and database comparison lists refresh.
+- Show Git-backed plugins and themes in transfer setup and skip them by default, including repositories on the destination and nested Git/worktree markers.
+- Require an explicit Include Git files action before selection; retain the existing Git-folder review and server-side overwrite protection. Reset selection approval when reusing saved settings.
+
 ## 1.0.1 — 2026-12-01
 
 - Require a connection label and an explicit save after pasting a connection code; preview the fixed site URL before saving.
