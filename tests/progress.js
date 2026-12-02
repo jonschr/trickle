@@ -171,3 +171,7 @@ assert.equal(wrapped.events.length,1,'Rollback and last-activity wrappers cannot
 assert.equal(wrapped.events[0].component,'plugins/example/changed.php');
 assert.equal(wrapped.events[0].phase,'Verifying installed file');
 assert.match(wrapped.notice.text,/rolled back/);
+
+wrapped.finish('cancelled');wrapped.fail(new Error(cause));
+assert.equal(wrapped.phase,'cancelled');assert.equal(wrapped.notice,null,'Late original failure does not reopen attention after confirmed cancellation');
+assert(wrapped.events.some(event=>event.error===cause),'Original failure remains in the activity log');

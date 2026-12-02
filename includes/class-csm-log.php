@@ -70,7 +70,7 @@ final class CSM_Log {
 	public static function write( string $level, string $event, array $context = array() ): void {
 		$timing = hrtime( true );
 		try {
-			$allowed     = array( 'plugins', 'themes', 'media_mode', 'file_force', 'plugins_force', 'themes_force', 'media_force', 'transport', 'operation', 'stream_kind', 'offset', 'length', 'snapshot_size', 'timeout_seconds', 'site', 'transfer_id', 'direction', 'phase', 'component', 'http_status', 'curl_errno', 'ssl_verify_result', 'duration_ms', 'retry_after', 'ca_source', 'error', 'tables', 'files', 'bytes', 'run', 'request_run', 'count', 'total', 'unit', 'progress_age_seconds', 'progress_matches_request', 'runtime' );
+			$allowed     = array( 'plugins', 'themes', 'media_mode', 'file_force', 'plugins_force', 'themes_force', 'media_force', 'transport', 'operation', 'stream_kind', 'offset', 'length', 'snapshot_size', 'timeout_seconds', 'site', 'transfer_id', 'direction', 'phase', 'component', 'http_status', 'curl_errno', 'ssl_verify_result', 'duration_ms', 'retry_after', 'ca_source', 'error', 'tables', 'files', 'bytes', 'run', 'request_run', 'count', 'total', 'unit', 'progress_age_seconds', 'progress_matches_request', 'runtime', 'column', 'row_number', 'record_id', 'option_name', 'value_fingerprint' );
 			$performance = isset( $context['performance'] ) && is_array( $context['performance'] ) ? CSM_Timing::numeric( $context['performance'] ) : null;
 			$context     = array_intersect_key( $context, array_flip( $allowed ) );
 			foreach ( $context as $key => $value ) {

@@ -436,7 +436,11 @@
     function syncTransferDialog() {
         const dialog = $('transfer-dialog');
         const active = migrateVisible && (transferView || !!session || !$('completion').hidden);
-        $('close-transfer').hidden = busy || !!session;
+        $('close-transfer').hidden = busy || cancelling || !!session;
+        if (transferView && !session && transferMeter.phase === 'cancelled') {
+            $('action-title').textContent = 'Transfer cancelled';
+            for (const id of ['stage','apply','rollback','discard','activity']) $(id).hidden = true;
+        }
         $('completion-elapsed').hidden = $('transfer-meter').hidden || !$('completion-elapsed').textContent;
         if (active && !dialog.open) {
             $('transfer-notices').append($('error'), $('feedback'));
@@ -453,7 +457,7 @@
         }
     }
     function closeTransferView() {
-        if (busy || session) return;
+        if (busy || cancelling || session) return;
         transferView = false;
         $('completion').hidden = true; $('transfer-meter').hidden = true;
         transferMeter.clear?.(); updateSelection();
@@ -1544,7 +1548,7 @@
             if (['applied','restored'].includes(result.status)) { await finishTransfer(result, route); return; }
             if (result.status !== 'cancelled') throw new Error('Cancellation not confirmed. Check transfer status before continuing.');
             transferMeter.finish('cancelled');
-            session = null; summary = null; transferView = false; renderPreview();
+            session = null; summary = null; transferView = true; renderPreview();
             for (const id of ['apply','rollback','discard','activity']) $(id).hidden = true;
             $('stage').hidden = false; await load(); message('Transfer cancelled. Destination unchanged.');
         } catch (error) { fail(error); }

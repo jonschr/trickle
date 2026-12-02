@@ -371,7 +371,8 @@ final class CSM_Database {
 					foreach ( $batch as $row ) {
 						CSM_Support::check_source_budget();
 						$last = $row;
-						if ( $table === $wpdb->options && isset( $row['option_name'] ) && str_starts_with( $row['option_name'], '_csm_' ) ) {
+						// Migration job checkpoints belong to their source site, not the copied options.
+						if ( $table === $wpdb->options && isset( $row['option_name'] ) && ( str_starts_with( $row['option_name'], '_csm_' ) || str_starts_with( $row['option_name'], 'wpmdb_state_' ) ) ) {
 							continue; }
 						$encoded = array();
 						foreach ( $row as $name => $value ) {
@@ -613,7 +614,7 @@ final class CSM_Database {
 					if ( false === $decoded ) {
 						throw new RuntimeException( 'Invalid row encoding.' ); }
 					if ( in_array( $columns[ $index ], $text_columns, true ) ) {
-						$decoded = CSM_Support::replace( $decoded, $pairs ); }
+						$decoded = self::replace_cell( $decoded, $pairs, end( $seen ), $columns[ $index ], $columns, $record['values'], $job['id'], $rows + 1 ); }
 					$decoded = self::prefix_key( $decoded, $columns[ $index ], end( $seen ), $prefix );
 					// Hex literals become numbers in MySQL numeric columns; UNHEX returns the original bytes.
 					$values[] = "UNHEX('" . bin2hex( $decoded ) . "')";
@@ -625,6 +626,46 @@ final class CSM_Database {
 				$current = null;
 			} else {
 				throw new RuntimeException( 'Unexpected database record.' ); }
+		}
+	}
+
+	/**
+	 * Replace one text cell, recording only failure metadata before rethrowing.
+	 *
+	 * @param string $value Decoded cell bytes, never written to diagnostics.
+	 * @param array  $pairs Replacement pairs.
+	 * @param string $table Source table name.
+	 * @param string $column Source column name.
+	 * @param array  $columns Ordered source columns.
+	 * @param array  $values Base64-encoded source row.
+	 * @param string $id Transfer identifier.
+	 * @param int    $row One-based aggregate stream row number.
+	 * @return string Rewritten cell bytes.
+	 * @throws RuntimeException If replacement fails; the original error is preserved.
+	 */
+	private static function replace_cell( string $value, array $pairs, string $table, string $column, array $columns, array $values, string $id, int $row ): string {
+		try {
+			return CSM_Support::replace( $value, $pairs );
+		} catch ( RuntimeException $error ) {
+			$context = array(
+				'transfer_id'       => $id,
+				'component'         => $table,
+				'column'            => $column,
+				'row_number'        => $row,
+				'bytes'             => strlen( $value ),
+				'value_fingerprint' => substr( hash( 'sha256', $value ), 0, 16 ),
+				'error'             => $error->getMessage(),
+			);
+			foreach ( $columns as $index => $name ) {
+				if ( ! in_array( $name, array( 'option_name', 'option_id', 'ID', 'meta_id', 'umeta_id', 'comment_ID', 'term_id', 'term_taxonomy_id', 'link_id' ), true ) || null === ( $values[ $index ] ?? null ) ) {
+					continue; }
+				// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Decode only bounded record locators; never log cell contents.
+				$locator = strlen( $values[ $index ] ) <= 1024 ? base64_decode( $values[ $index ], true ) : false;
+				if ( false !== $locator && ( 'option_name' === $name ? preg_match( '/^[a-zA-Z0-9_.:-]{1,191}$/D', $locator ) : ctype_digit( $locator ) ) ) {
+					$context[ 'option_name' === $name ? 'option_name' : 'record_id' ] = $locator; }
+			}
+			CSM_Log::write( 'error', 'Database replacement failed', $context );
+			throw $error;
 		}
 	}
 
@@ -753,7 +794,7 @@ final class CSM_Database {
 						if ( false === $decoded ) {
 							throw new RuntimeException( 'Invalid row encoding.' ); }
 						if ( in_array( $state['columns'][ $i ], $state['text_columns'], true ) ) {
-							$decoded = CSM_Support::replace( $decoded, $pairs ); }
+							$decoded = self::replace_cell( $decoded, $pairs, end( $state['seen'] ), $state['columns'][ $i ], $state['columns'], $record['values'], $job['id'], $state['rows'] + 1 ); }
 						$decoded  = self::prefix_key( $decoded, $state['columns'][ $i ], end( $state['seen'] ), $prefix );
 						$values[] = "UNHEX('" . bin2hex( $decoded ) . "')";
 					}

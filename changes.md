@@ -1,5 +1,17 @@
 # Changes
 
+## 1.0.7 — 2026-12-02
+
+- Exclude temporary WP Migrate DB `wpmdb_state_*` job checkpoints when exporting WordPress options. Keep normal settings and saved profiles included; leave source records untouched.
+
+## 1.0.6 — 2026-12-02
+
+- Show a dismissible cancelled-transfer result with the correct title and no stale transfer/cancel actions. Keep failure details in activity without reopening an attention notice after confirmed recovery.
+
+## 1.0.5 — 2026-12-02
+
+- Record failed database replacements with table, column, row locator, byte length and a short value fingerprint, without logging source values. Successful replacements add no logs; staging still stops on the original error.
+
 ## 1.0.4 — 2026-12-01
 
 - Resolve read-only presets without acquiring the transfer mutation lock, preventing overlapping preset requests from reporting that another transfer is running.

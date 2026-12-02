@@ -210,8 +210,8 @@
         fail(error) {
             if (!this.timeline) return;
             const message = String(error?.message || error || '');
-            this.notice = {kind:'error',text:message.startsWith('Apply failed; changes rolled back.') ? 'Transfer failed. Changes were rolled back.' : 'Transfer needs attention',error:message};
-            this.addEvent({id:`error:${this.notice.error}`,updated:this.clock()/1000,phase:'Transfer needs attention',error:this.notice.error,state:'failed'});
+            if (this.phase !== 'cancelled') this.notice = {kind:'error',text:message.startsWith('Apply failed; changes rolled back.') ? 'Transfer failed. Changes were rolled back.' : 'Transfer needs attention',error:message};
+            this.addEvent({id:`error:${message}`,updated:this.clock()/1000,phase:'Transfer needs attention',error:message,state:'failed'});
             this.render(); this.save();
         }
         save() {

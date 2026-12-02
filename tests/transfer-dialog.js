@@ -5,7 +5,7 @@ const document={activeElement:null,body:{classList:{add:n=>classes.add(n),remove
 function node(id){return nodes[id]??=( {id,hidden:true,children:[],focus(){document.activeElement=this;},append(...items){for(const item of items)item.parentElement=this;this.children.push(...items);},prepend(item){item.parentElement=this;this.children.unshift(item);},insertBefore(item){item.parentElement=this;},getClientRects(){return this.hidden?[]:[{}];},closest(){return this.hidden?{}:null;}} );}
 const dialog=node('transfer-dialog');dialog.open=false;dialog.showModal=function(){this.open=true;};dialog.close=function(){this.open=false;};
 const actionHome=node('action-home');
-const c={transferMeter:{clear(){}},$:node,transferView:false,session:null,busy:false,migrateVisible:true,actionHome,document,updateSelection(){c.syncTransferDialog();}};
+const c={transferMeter:{clear(){}},$:node,transferView:false,session:null,busy:false,cancelling:false,migrateVisible:true,actionHome,document,updateSelection(){c.syncTransferDialog();}};
 c.renderSkippedFolders=()=>{};
 vm.createContext(c);vm.runInContext(source.slice(source.indexOf('    function syncTransferDialog('),source.indexOf('    function filterComponents(')),c);
 c.syncTransferDialog();assert(!dialog.open);
@@ -26,3 +26,17 @@ c.transferAction=()=> 'Pull';c.destinationAction=()=> 'Pull into this site';c.by
 vm.runInContext(source.slice(source.indexOf('    function showSummary('),source.indexOf('    async function finishTransfer(')),c);
 for(const status of ['staging','applying','restoring','backup_copy']){c.session={};c.summary={status,tables:0,files:0,bytes:0};c.showSummary();assert(!node('discard').hidden,'Cancel remains available during '+status);}
 console.log('Transfer dialog checks passed: retained sessions, busy dismissal guard, notices, action restoration, completion and keyboard focus.');
+
+// Automatic recovery retains the result dialog after clearing its session.
+c.transferView=true;c.session=null;c.busy=true;c.transferMeter.phase='cancelled';
+node('completion').hidden=true;node('discard').hidden=false;
+c.syncTransferDialog();
+assert(dialog.open);assert.equal(node('action-title').textContent,'Transfer cancelled');
+for(const id of ['stage','apply','rollback','discard','activity'])assert(node(id).hidden,id+' hidden after cancellation');
+assert(node('close-transfer').hidden,'Wait for the in-flight request to settle');
+c.busy=false;c.cancelling=true;c.syncTransferDialog();c.closeTransferView();assert(dialog.open,'Cannot dismiss until cancellation cleanup settles');
+c.cancelling=false;c.syncTransferDialog();assert(!node('close-transfer').hidden,'Cancelled result can be closed');
+const markup=fs.readFileSync(__dirname+'/../includes/admin.php','utf8');
+assert(markup.indexOf('id="csm-close-transfer"')>markup.indexOf('>View site</a></div>'),'Done is outside the hidden success completion group');
+c.closeTransferView();assert(!dialog.open,'Done dismisses cancelled result');
+console.log('PASS Cancelled dialog hides transfer actions, updates title and exposes Done independently of success controls.');
