@@ -362,11 +362,9 @@
         if(sites)for(const kind of ['plugins','themes']) {
             const outcomes={};
             $(kind).querySelectorAll('.csm-code-component').forEach(row=>{
-                const input=row.querySelector('input[data-kind]'), value=row.querySelector('[data-incoming]'), status=row.querySelector('[data-change-label]');
+                const input=row.querySelector('input[data-kind]'), status=row.querySelector('[data-change-label]');
                 const included=$('enable-'+kind).checked && input.checked;row.dataset.included=String(included);
-                if(value)value.textContent=included?value.dataset.incoming:value.dataset.installed;
-                const old=row.querySelector('del');if(old)old.hidden=!included;
-                if(status)status.textContent=input.dataset.protected==='true'?status.dataset.changeLabel:included?(status.dataset.changeLabel==='Size and timestamps match' && $(kind+'-force').checked?'Matching · forced':status.dataset.changeLabel):'Not selected';
+                if(status)status.textContent=included && status.dataset.changeLabel==='Size and timestamps match' && $(kind+'-force').checked?'Matching · forced':status.dataset.changeLabel;
                 if(included){const key=status?.dataset.changeLabel || '';outcomes[key]=(outcomes[key]||0)+1;}
             });
             const labels=Object.entries(outcomes).map(([label,n])=>`${n} ${label==='Metadata not compared'?'unverified':label==='Size and timestamps match'?($(kind+'-force').checked?'matching forced':'matching skipped'):label==='Files differ'?(n===1?'file differs':'files differ'):label.toLowerCase()+(n===1?'':'s')}`);

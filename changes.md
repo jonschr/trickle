@@ -1,5 +1,9 @@
 # Changes
 
+## 1.0.8 — 2026-12-02
+
+- Show plugin and theme upgrade, downgrade, installation and file-difference highlighting before selection. Keep incoming versions and comparison labels visible while checkboxes control transfer inclusion.
+
 ## 1.0.7 — 2026-12-02
 
 - Exclude temporary WP Migrate DB `wpmdb_state_*` job checkpoints when exporting WordPress options. Keep normal settings and saved profiles included; leave source records untouched.
