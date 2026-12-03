@@ -61,7 +61,7 @@ final class CSM_Activation {
 	public static function selection( array $selection ): array {
 		if ( isset( $selection['sync_active_plugins'] ) && ! is_bool( $selection['sync_active_plugins'] ) ) {
 			throw new RuntimeException( 'Plugin activation setting must be true or false.' ); }
-		$selection['sync_active_plugins'] = $selection['sync_active_plugins'] ?? true;
+		$selection['sync_active_plugins'] = ! empty( $selection['tables'] ) && ( $selection['sync_active_plugins'] ?? true );
 		return $selection;
 	}
 
@@ -74,7 +74,7 @@ final class CSM_Activation {
 	 * @throws RuntimeException If validation or the protected operation fails.
 	 */
 	public static function source( array &$job, array $header ): void {
-		if ( empty( $job['selection']['sync_active_plugins'] ) || ! array_key_exists( 'active_plugins', $header ) ) {
+		if ( empty( $job['selection']['tables'] ) || empty( $job['selection']['sync_active_plugins'] ) || ! array_key_exists( 'active_plugins', $header ) ) {
 			return; }
 		$plugins    = self::validate( $header['active_plugins'] );
 		$own        = plugin_basename( CSM_FILE );
@@ -95,7 +95,7 @@ final class CSM_Activation {
 	 * @throws RuntimeException If validation or the protected operation fails.
 	 */
 	public static function capture( array &$job ): void {
-		if ( empty( $job['selection']['sync_active_plugins'] ) ) {
+		if ( empty( $job['selection']['tables'] ) || empty( $job['selection']['sync_active_plugins'] ) ) {
 			return; }
 		if ( ! isset( $job['source_active_plugins'] ) ) {
 			throw new RuntimeException( 'Source plugin activation is unavailable. Update both sites and start the transfer again.' ); }
@@ -110,7 +110,7 @@ final class CSM_Activation {
 	 * @throws RuntimeException If validation or the protected operation fails.
 	 */
 	public static function apply( array &$job ): void {
-		if ( ! isset( $job['active_plugins_before'] ) ) {
+		if ( empty( $job['selection']['tables'] ) || ! isset( $job['active_plugins_before'] ) ) {
 			return; }
 		require_once ABSPATH . 'wp-admin/includes/plugin.php';
 		wp_clean_plugins_cache( false );

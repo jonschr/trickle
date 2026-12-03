@@ -17,7 +17,7 @@ function pass($ok,$label){if(!$ok)throw new RuntimeException($label);echo "PASS 
 function rejected($job,$message){try{verify($job);}catch(RuntimeException $e){return str_contains($e->getMessage(),$message);}return false;}
 try{
  $new=[];$paths=[];foreach(['a.txt','b.txt']as$name){file_put_contents($base.'/'.$name,'new-'.$name);$key='plugins/fixture/'.$name;$paths[$key]=$base.'/'.$name;$new[$key]=['sha256'=>hash_file('sha256',$base.'/'.$name)];}
- $tables=['target','backup'];$job=['id'=>str_repeat('a',32),'selection'=>[],'file_plan'=>['paths'=>$paths,'new'=>$new],'database'=>[['target'=>'target','stage'=>'stage','backup'=>'backup','existed'=>true]],'active_plugins_before'=>['old.php'],'source_active_plugins'=>$active];
+ $tables=['target','backup'];$job=['id'=>str_repeat('a',32),'selection'=>['tables'=>['target']],'file_plan'=>['paths'=>$paths,'new'=>$new],'database'=>[['target'=>'target','stage'=>'stage','backup'=>'backup','existed'=>true]],'active_plugins_before'=>['old.php'],'source_active_plugins'=>$active];
  $due=true;pass(!verify($job)&&$job['verification_work']===['phase'=>'files','cursor'=>1,'scoped_components'=>true],'Installed-file verification checkpoints its exact cursor');
  pass(!verify($job)&&$job['verification_work']['cursor']===2,'Next step resumes at the next file');
  pass(!verify($job)&&$job['verification_work']===['phase'=>'tables','cursor'=>1,'scoped_components'=>true],'Table verification has its own bounded cursor');
@@ -30,6 +30,7 @@ try{
  $active=['trickle/trickle.php'];pass(rejected($job,'Plugin activation changed'),'Activation drift fails verification');$active=$job['source_active_plugins'];
  $obsolete=$job;$obsolete['file_plan']['paths']['plugins/fixture/obsolete.txt']=$base.'/obsolete.txt';file_put_contents($base.'/obsolete.txt','leftover');pass(rejected($obsolete,'Obsolete file remains'),'An obsolete file left behind fails verification');unlink($base.'/obsolete.txt');
  $cancel=true;pass(rejected($job,'Cancelled'),'Cancellation interrupts installed verification');$cancel=false;
+ $fileOnly=$job;$fileOnly['selection']['tables']=[];$fileOnly['database']=[];$active=['different/plugin.php'];pass(verify($fileOnly),'Legacy file-only verification ignores an old source-activation snapshot');$active=$job['source_active_plugins'];
  $empty=['selection'=>[],'file_plan'=>['paths'=>[],'new'=>[]],'database'=>[]];pass(verify($empty)&&$empty['verification']['verified'],'An unchanged transfer completes without an HTTP liveness probe');
  $matching=$empty;$matching['file_plan']['new']=['plugins/matching/missing.txt'=>['sha256'=>hash('sha256','same'),'unchanged'=>true]];
  $matching['apply_work']=['whole_components'=>true,'directories'=>['ops'=>[]]];

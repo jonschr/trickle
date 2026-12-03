@@ -1,5 +1,9 @@
 # Changes
 
+## 1.0.9 — 2026-12-02
+
+- Preserve the destination’s active-plugin list whenever no database tables are transferred, including plugins-only, themes-only, media-only and retained transfers. Database transfers retain the choice to follow the source or keep destination activation.
+
 ## 1.0.8 — 2026-12-02
 
 - Show plugin and theme upgrade, downgrade, installation and file-difference highlighting before selection. Keep incoming versions and comparison labels visible while checkboxes control transfer inclusion.

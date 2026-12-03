@@ -107,6 +107,7 @@ final class CSM_Presets {
 	 * @param array  $confirmed Explicit Git-folder approvals supplied for this selection.
 	 */
 	public static function plan( string $name, array $peer, array $inventory, array $selection, array $confirmed ): array {
+		$selection   = CSM_Activation::selection( $selection );
 		$direction   = self::catalog()[ $name ]['direction'];
 		$source      = $inventory[ 'push' === $direction ? 'local' : 'remote' ];
 		$destination = $inventory[ 'push' === $direction ? 'remote' : 'local' ];
@@ -187,7 +188,7 @@ final class CSM_Presets {
 			'missing'    => array(),
 		);
 		if ( $selection['sync_active_plugins'] && isset( $source['active_plugins'], $destination['active_plugins'] ) ) {
-			$job = array( 'selection' => array( 'sync_active_plugins' => true ) );
+			$job = array( 'selection' => $selection );
 			CSM_Activation::source(
 				$job,
 				array(

@@ -9,7 +9,7 @@ Trickle transfers selected database tables, plugins, themes, and media between W
 3. Add the connection on the controlling site.
 4. Choose a direction and preset, adjust the selection, and start the transfer.
 
-Treat connection codes like passwords. Selected items replace their destination counterparts. Plugin activation follows the source by default, with an option to retain destination settings.
+Treat connection codes like passwords. Selected items replace their destination counterparts. When database tables are included, plugin activation follows the source by default, with an option to retain the destination’s active-plugin list. Transfers without database tables never change that list.
 
 ## Transfer behavior
 

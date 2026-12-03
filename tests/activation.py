@@ -50,18 +50,18 @@ try:
   wp(x,'eval','update_option("_csm_backups",[],false);update_option("_csm_settings",["pull"=>true,"push"=>true],false);global $wpdb;$wpdb->query("CREATE TABLE wp_trickle_activation_fixture (id int PRIMARY KEY) ENGINE=InnoDB");$wpdb->insert("wp_trickle_activation_fixture",["id"=>1]);')
  setactive(S,source);setactive(D,dest)
  r=migrate();first=r['id']
- check(active(D)==source,'Partial plugin pull copies the full active list, including inactive destination dependencies outside its file selection')
- check(ev(D,'echo wp_json_encode(get_option("_csm_recents")["'+first+'"]["selection"]["sync_active_plugins"]);') is True,'New recent settings explicitly retain the source-activation default')
+ check(active(D)==dest,'Plugins-only pull preserves the destination active list')
+ check(ev(D,'echo wp_json_encode(get_option("_csm_recents")["'+first+'"]["selection"]["sync_active_plugins"]);') is False,'Files-only recent settings explicitly disable activation synchronization')
  setactive(D,baseline[D]);second=migrate()['id']
- restore(first);check(active(D)==dest,'Saved partial-transfer backup restores the complete prior active list')
- restore(second);check(active(D)==baseline[D],'A newer backup has its own independent activation snapshot')
- restore(first);check(active(D)==dest,'An older activation snapshot remains reusable after restoring another backup')
+ restore(first);check(active(D)==baseline[D],'Files-only backup leaves current activation unchanged')
+ restore(second);check(active(D)==baseline[D],'Newer files-only backup also leaves activation unchanged')
+ restore(first);check(active(D)==baseline[D],'Older files-only backup remains independent of activation');setactive(D,dest)
  r=migrate(flag=False)
  check(active(D)==dest and ev(D,'echo wp_json_encode(get_option("_csm_recents")["'+r['id']+'"]["selection"]["sync_active_plugins"]);') is False,'Explicit opt-out preserves destination activation and is retained in recent settings')
  raw=wp(D,'trickle','pull','--remote=https://trickle-qa-a.localhost:8453','--plugins='+N+'target','--keep-destination-plugins','--apply','--yes','--format=json');r=json.loads(raw);op('finish',{'id':r['id']})
  check(active(D)==dest,'CLI --keep-destination-plugins preserves the destination list')
  r=migrate(direction='push')
- check(active(S)==dest,'Partial plugin push copies the controlling source full active list')
+ check(active(S)==source,'Plugins-only push preserves remote destination activation')
  restore(r['id'],True);check(active(S)==source,'Remote backup restore recovers the remote destination original active list')
  r=migrate(tables=['wp_trickle_activation_fixture'])
  check(active(D)==source,'Database-only transfer copies activation even without selecting the options table')
@@ -71,13 +71,13 @@ try:
  check(active(D)==source and ev(D,'echo wp_json_encode(get_option("_csm_key"));')==key,'Options-table transfer takes source activation while preserving destination connection credentials')
  restore(r['id']);check(active(D)==dest and ev(D,'echo wp_json_encode(get_option("blogname"));')==old[D]['name'],'Options-table backup restores previous activation and site settings')
  r=migrate(flag=False,tables=['wp_options']);check(active(D)==dest,'Options-table opt-out preserves destination activation too');restore(r['id'])
- setactive(S,source+[file(N+'missing')]);r=migrate()
+ setactive(S,source+[file(N+'missing')]);r=migrate(tables=['wp_trickle_activation_fixture'])
  check(r['activation_missing']==[file(N+'missing')] and active(D)==source,'Unavailable source plugins are reported and skipped instead of storing invalid activation')
  restore(r['id']);setactive(S,source)
  # Keep Trickle active even when the source installation uses another plugin directory.
- mapped=ev(D,'$j=["selection"=>["sync_active_plugins"=>true]];CSM_Activation::source($j,["active_plugins"=>["upstream-trickle/trickle.php"],"trickle_plugin"=>"upstream-trickle/trickle.php"]);echo wp_json_encode($j["source_active_plugins"]);')
+ mapped=ev(D,'$j=["selection"=>["tables"=>["wp_options"],"sync_active_plugins"=>true]];CSM_Activation::source($j,["active_plugins"=>["upstream-trickle/trickle.php"],"trickle_plugin"=>"upstream-trickle/trickle.php"]);echo wp_json_encode($j["source_active_plugins"]);')
  check(mapped==['trickle/trickle.php'],'Different Trickle install directories map to the destination recovery plugin')
- invalid=ev(D,'$j=["selection"=>["sync_active_plugins"=>true]];try{CSM_Activation::source($j,["active_plugins"=>["../outside.php"]]);$ok=false;}catch(Throwable $e){$ok=true;}echo wp_json_encode($ok);')
+ invalid=ev(D,'$j=["selection"=>["tables"=>["wp_options"],"sync_active_plugins"=>true]];try{CSM_Activation::source($j,["active_plugins"=>["../outside.php"]]);$ok=false;}catch(Throwable $e){$ok=true;}echo wp_json_encode($ok);')
  check(invalid,'Untrusted activation metadata cannot reference paths outside the plugin directory')
  # Changing activation between the two immutable streams must fail before replacement.
  r=op('prepare',{'site':'https://trickle-qa-a.localhost:8453','direction':'pull','selection':{'plugins':[N+'target'],'themes':[],'tables':['wp_trickle_activation_fixture'],'media':'none'}})
@@ -90,11 +90,12 @@ try:
  for x in ROOT:
   path=ROOT[x]/'wp-content/plugins'/(N+'fatal')/(N+'fatal.php');path.write_text(path.read_text().replace('Plugin Name:', 'Requires PHP: 99.0\nPlugin Name:',1))
  setactive(S,source+[file(N+'fatal')])
- err=wp(D,'trickle','pull','--remote=https://trickle-qa-a.localhost:8453','--plugins='+N+'target','--apply','--yes','--format=json',fail=True)
+ err=wp(D,'trickle','pull','--remote=https://trickle-qa-a.localhost:8453','--plugins='+N+'target','--tables=wp_trickle_activation_fixture','--apply','--yes','--format=json',fail=True)
  check('Cannot activate' in err and active(D)==dest,'Incompatible source activation rolls back the destination full active list')
  session=op('state')['session'];op('finish',{'id':session['id']});setactive(S,source)
  # Hard process exit immediately after the activation write still has a durable prior list.
- r=op('prepare',{'site':'https://trickle-qa-a.localhost:8453','direction':'pull','selection':{'plugins':[N+'target'],'themes':[],'tables':[],'media':'none'}})
+ r=op('prepare',{'site':'https://trickle-qa-a.localhost:8453','direction':'pull','selection':{'plugins':[N+'target'],'themes':[],'tables':['wp_trickle_activation_fixture'],'media':'none'}})
+ while op('transfer',{'id':r['id'],'kind':'database'}).get('continue'):pass
  while op('transfer',{'id':r['id'],'kind':'files'}).get('continue'):pass
  wp(D,'eval','add_action("updated_option",static function($name){if($name==="active_plugins")exit(73);});$s=CSM_Controller::session();CSM_Controller::execute("commit",["id"=>$s["id"]]);',fail=True)
  check(active(D)==source and op('state')['destination_recovery']==r['id'],'Activation is journalled before a hard exit and Trickle remains active for recovery')

@@ -716,6 +716,7 @@ final class CSM_CLI {
 		}
 		if ( ! in_array( $selection['transport'] ?? 'stream', array( 'stream', 'chunks' ), true ) ) {
 			throw new RuntimeException( 'Choose --transport=stream or --transport=chunks.' ); }
+		$selection                    = CSM_Activation::selection( $selection );
 		$selection['follow_symlinks'] = self::csv( $assoc['follow-symlinks'] ?? '' );
 		if ( $automated ) {
 			$plan = CSM_Presets::plan( $assoc['preset'], $peer, $inventory, $selection, self::csv( $assoc['include-git'] ?? '' ) );

@@ -387,6 +387,7 @@
         const validMediaDates = mode !== 'uploaded' || (!!($('media-after').value || $('media-before').value) && (!$('media-after').value || !$('media-before').value || $('media-after').value <= $('media-before').value));
         $('stage').disabled = busy || cancelling || inventoryLoading || !!inventoryError || presetLoading || (session?.retryAt > Date.now()) || !versionsMatch() || !transferVersionMatches() || (!session && (!sites || !selected || !validMediaDates || (counts.tables > 0 && $('replace').checked && !sites.replacements)));
         $('apply').disabled = busy || cancelling || !versionsMatch() || !transferVersionMatches();
+        $('ignore-active-plugins').disabled = busy || !!session || counts.tables === 0;
         renderVersionStatus();
         syncMediaSelection();
         updateSetup();

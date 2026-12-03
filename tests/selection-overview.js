@@ -28,3 +28,8 @@ for(const change of ['upgrade','downgrade','install','different']){
  assert(rules.length>0);assert(rules.every(rule=>!rule.includes('[data-included=')),'Comparison tone cannot depend on inclusion: '+change);
 }
 console.log('PASS Unchecked comparisons retain incoming versions, change labels and color rules; forced labels require inclusion.');
+
+$('enable-tables').checked=false;context.updateSelection();assert($('ignore-active-plugins').disabled,'No database means activation choice is disabled');
+$('enable-tables').checked=true;context.updateSelection();assert(!$('ignore-active-plugins').disabled,'Including database tables enables the activation choice');
+context.busy=true;context.updateSelection();assert($('ignore-active-plugins').disabled,'Busy transfer locks the activation choice');
+context.busy=false;context.session={id:'retained'};context.updateSelection();assert($('ignore-active-plugins').disabled,'Retained transfer locks its activation choice');

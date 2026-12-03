@@ -1775,7 +1775,7 @@ final class CSM_Plugin {
 				),
 				true
 			);
-			if ( isset( $job['active_plugins_before'] ) ) {
+			if ( ! empty( $job['selection']['tables'] ) && isset( $job['active_plugins_before'] ) ) {
 				$expected = array_values( array_diff( $job['source_active_plugins'], $job['activation_missing'] ?? array() ) );
 				$own      = plugin_basename( CSM_FILE );
 				if ( ! in_array( $own, $expected, true ) ) {
