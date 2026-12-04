@@ -1,5 +1,11 @@
 # Changes
 
+## 1.0.10 — 2026-12-04
+
+- Record a ready recovery journal for each prepared plugin or theme before replacement starts. Rollback no longer rejects untouched components whose cross-filesystem backup already exists.
+- Clear explicitly cancelled orphaned controller sessions when the destination confirms the job no longer exists. Keep Cancel visible when retained-session status fails, show retry guidance after cancellation errors, and do not claim destination recovery was verified.
+- Add component rollback, orphan cancellation and UI regressions. Preserve sessions on network/authentication failures and keep local recovery protection enforced.
+
 ## 1.0.9 — 2026-12-02
 
 - Preserve the destination’s active-plugin list whenever no database tables are transferred, including plugins-only, themes-only, media-only and retained transfers. Database transfers retain the choice to follow the source or keep destination activation.

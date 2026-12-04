@@ -111,6 +111,10 @@ final class CSM_Directories {
 			if ( ! empty( $op['copy_backend'] ) && ! self::snapshot( $op, $target, $state['snapshot'] ) ) {
 				CSM_Jobs::save( $job );
 				return false; }
+			// Copy-backend backups already exist before replacement; record that no live mutation has started.
+			if ( ! is_file( $op['journal'] ) ) {
+				CSM_Support::atomic_json( $op['journal'], array( 'phase' => 'ready' ) );
+			}
 			$state['ops'][] = $op;
 			unset( $state['building'], $state['build'], $state['snapshot'] );
 			++$state['index'];

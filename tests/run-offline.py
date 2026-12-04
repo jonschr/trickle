@@ -15,7 +15,7 @@ PHP_FIXTURES = """
 activation-missing activation-redirect ajax-diagnostics change-backups
 class-loading commit-authentication commit-maintenance comparison-cleanup connection-management component-comparison component-versions controller-session
 database-failure-diagnostics database-prefix deferred-cleanup diagnostic-report directory-replacement force-retransfer
-file-digest framed-package http-auth http-auth-connections live-access live-checkpoints live-stream media-snapshots media-publication installed-verification loader-endpoint loader-maintenance loader-refresh
+file-digest framed-package http-auth http-auth-connections live-access live-checkpoints live-stream media-snapshots missing-transfer media-publication installed-verification loader-endpoint loader-maintenance loader-refresh
 package-digest performance performance-timing post-cron prepare-policy preset-lock private-storage request-data request-pacing progress-activity progress-cancellation recent-records replacement-copy replacement-progress runtime-lock
 setup-hash-reuse site-names source-budget source-symlinks symlink-inventory
 timeline-estimates transfer-checkpoints transfer-fast-path transfer-settings

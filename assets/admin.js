@@ -930,6 +930,7 @@
     }
     async function load(refresh = false, inventory = null, selection = null) {
         const preserve = selection || (refresh && sites && !session ? currentSelection() : null);
+        if (session) { $('workspace').hidden = false; $('discard').hidden = false; }
         if (session?.cancel_requested) { await cancelTransfer(); return; }
         if (session) {
             $('direction').value = session.direction;
@@ -1549,8 +1550,8 @@
             transferMeter.finish('cancelled');
             session = null; summary = null; transferView = true; renderPreview();
             for (const id of ['apply','rollback','discard','activity']) $(id).hidden = true;
-            $('stage').hidden = false; await load(); message('Transfer cancelled. Destination unchanged.');
-        } catch (error) { fail(error); }
+            $('stage').hidden = false; $('error').hidden = true; await load(); message(result.notice || 'Transfer cancelled. Destination unchanged.');
+        } catch (error) { message('Cancellation needs attention. Try Cancel transfer again.'); fail(error); }
         finally { cancelling = false; $('discard').disabled = false; updateSelection(); }
     }
     $('discard').addEventListener('click', cancelTransfer);

@@ -1743,7 +1743,31 @@ final class CSM_Controller {
 					self::defer_source_cleanup( $peer, $id ); }
 			}
 			CSM_Support::work( $id, false );
-			$current = $pull ? CSM_Plugin::summary( CSM_Jobs::get( $id ) ) : CSM_Transport::request( $peer, 'status', array( 'id' => $id ) );
+			try {
+				$current = $pull ? CSM_Plugin::summary( CSM_Jobs::get( $id ) ) : CSM_Transport::request( $peer, 'status', array( 'id' => $id ) );
+			} catch ( RuntimeException $error ) {
+				// A restored peer can lose its job while this controller still retains the session.
+				if ( empty( $data['cancel'] ) || $error instanceof CSM_Network_Error || 'Transfer not found.' !== $error->getMessage() || ( $pull && ( get_option( '_csm_active_job' ) === $id || ( get_option( '_csm_maintenance', array() )['id'] ?? '' ) === $id ) ) ) {
+					throw $error;
+				}
+				if ( ! empty( $control['segmented'] ) ) {
+					if ( $pull ) {
+						self::defer_source_cleanup( $peer, $id );
+					} else {
+						CSM_Segments::cleanup( $id );
+					}
+				}
+				CSM_Progress::remove( $id );
+				self::remember( $control, array( 'status' => 'cancelled' ) );
+				delete_option( '_csm_cancel_attempts_' . $id );
+				wp_clear_scheduled_hook( 'trickle_cancel_transfer', array( $id ) );
+				delete_option( '_csm_control' );
+				return array(
+					'status' => 'cancelled',
+					'notice' => 'Destination transfer no longer exists. Local session cleared; destination recovery was not verified.',
+					'state'  => self::state(),
+				);
+			}
 			if ( in_array( $current['status'], array( 'applying', 'restoring' ), true ) ) {
 				return self::operate( 'rollback', array( 'id' => $id ) ); }
 			if ( 'staging' === $current['status'] && ! empty( $data['cancel'] ) ) {
