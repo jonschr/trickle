@@ -26,7 +26,7 @@ defined( 'ABSPATH' ) || exit; ?>
 	>
 	<div id="csm-workspace">
 
-		<p class="csm-note" id="csm-retained-note" hidden>Transfer in progress.</p>
+		<p class="csm-note" id="csm-retained-note" hidden>A transfer is saved. Closing its window does not cancel it. <button type="button" class="button-link" id="csm-resume-transfer">View transfer</button></p>
 		<div class="csm-workspace-heading"><h2>Set up your transfer</h2></div>
 		<section class="csm-route" aria-label="Transfer route">
 			<input type="hidden" id="csm-remote-site"><input type="hidden" id="csm-direction" value="pull">

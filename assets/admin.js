@@ -213,7 +213,7 @@
         busy = true; $('error').hidden = true;
         $('transfer-setup').setAttribute('aria-busy', 'true');
         feedback('');
-        const controls = [...document.querySelectorAll('.csm button, .csm select, .csm input, .csm textarea')].filter(control => !['csm-copy','csm-copy-settings','csm-discard','csm-close-transfer','csm-close-connection','csm-copy-diagnostics','csm-diagnostic-output'].includes(control.id) && !control.matches('.csm-panel-disclosure') && !control.closest('#csm-transfer-meter') && !control.closest('#csm-diagnostics') && !control.closest('#csm-git-review'));
+        const controls = [...document.querySelectorAll('.csm button, .csm select, .csm input, .csm textarea')].filter(control => !['csm-copy','csm-copy-settings','csm-discard','csm-close-transfer','csm-resume-transfer','csm-close-connection','csm-copy-diagnostics','csm-diagnostic-output'].includes(control.id) && !control.matches('.csm-panel-disclosure') && !control.closest('#csm-transfer-meter') && !control.closest('#csm-diagnostics') && !control.closest('#csm-git-review'));
         const previous = controls.map(control => control.disabled);
         controls.forEach(control => { control.disabled = true; });
         try { await fn(); } catch (error) { fail(error); }
@@ -434,8 +434,10 @@
     }
     function syncTransferDialog() {
         const dialog = $('transfer-dialog');
-        const active = migrateVisible && (transferView || !!session || !$('completion').hidden);
-        $('close-transfer').hidden = busy || cancelling || !!session;
+        const active = migrateVisible && (transferView || !$('completion').hidden);
+        $('close-transfer').hidden = false;
+        $('close-transfer').textContent = session || busy || cancelling ? 'Close window' : 'Done';
+        $('retained-note').hidden = !session;
         if (transferView && !session && transferMeter.phase === 'cancelled') {
             $('action-title').textContent = 'Transfer cancelled';
             for (const id of ['stage','apply','rollback','discard','activity']) $(id).hidden = true;
@@ -452,14 +454,14 @@
             actionHome.prepend($('stage'));
             dialog.close();
             document.body.classList.remove('csm-transfer-open');
-            if (migrateVisible) ($('stage').disabled ? $('enable-tables') : $('stage')).focus({preventScroll:true});
+            if (migrateVisible) (session ? $('resume-transfer') : $('stage').disabled ? $('enable-tables') : $('stage')).focus({preventScroll:true});
         }
     }
     function closeTransferView() {
-        if (busy || cancelling || session) return;
         transferView = false;
-        $('completion').hidden = true; $('transfer-meter').hidden = true;
-        transferMeter.clear?.(); updateSelection();
+        $('completion').hidden = true;
+        if (!session && !busy && !cancelling) { $('transfer-meter').hidden = true; transferMeter.clear?.(); }
+        updateSelection();
     }
     function containTransferFocus(event) {
         if (event.key !== 'Tab') return;
@@ -938,6 +940,7 @@
             $('workspace').hidden = false;
             renderEndpoints();
             if (['applied','restored'].includes(summary.status)) { const route = {...session}; await finishTransfer(summary, route); return; }
+            transferView = true;
             if (['applying','restoring'].includes(summary.status)) { summary = await transferRequest('recover', {id:session.id}); const route = {...session}; await finishTransfer(summary, route); return; }
             showSummary();
         }
@@ -1004,7 +1007,7 @@
         summary = null; session = null; renderPreview();
         for (const id of ['apply','rollback','discard','retained-note','activity']) $(id).hidden = true;
         $('stage').hidden = false;
-        $('completion').hidden = false;
+        $('completion').hidden = !transferView;
         $('completion-title').textContent = result.status === 'applied' ? `${route.direction === 'push' ? 'Push' : 'Pull'} complete` : 'Destination restored';
         $('view-site').href = route.view_url || route.destination;
         const backupUrl = new URL($('backup-link').href);
@@ -1556,6 +1559,7 @@
     }
     $('discard').addEventListener('click', cancelTransfer);
     $('close-transfer').addEventListener('click', closeTransferView);
+    $('resume-transfer').addEventListener('click', () => { transferView = true; syncTransferDialog(); });
     $('transfer-dialog').addEventListener('cancel', event => { event.preventDefault(); closeTransferView(); });
     $('transfer-dialog').addEventListener('keydown', containTransferFocus);
     window.addEventListener('beforeunload', event => {

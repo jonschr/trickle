@@ -986,7 +986,7 @@ final class CSM_Controller {
 		self::assert_remote( $peer );
 		$selection = CSM_Activation::selection( CSM_Files::media_selection( CSM_Database::replacement_selection( $data['selection'] ?? array() ) ) );
 		// Never replay an old approval from recent settings or trust client-provided exclusions.
-		unset( $selection['git_overrides'], $selection['skip_paths'], $selection['protect_source_git'] );
+		unset( $selection['git_overrides'], $selection['skip_paths'], $selection['protect_source_git'], $selection['media_source'], $selection['media_paths'] );
 		$remote = CSM_Transport::request(
 			$peer,
 			'manifest',
@@ -1033,6 +1033,11 @@ final class CSM_Controller {
 		if ( 'push' === $direction ) {
 			$selection = CSM_Files::selection( $selection );
 			CSM_Database::validate( $selection['tables'] ?? array() ); }
+		if ( 'pull' === $direction && isset( $remote['media_source'] ) ) {
+			$selection['media_source'] = $remote['media_source'];
+		} elseif ( 'push' === $direction && ( ( $selection['media'] ?? 'none' ) !== 'none' || ! empty( $selection['tables'] ) ) ) {
+			$selection['media_source'] = CSM_Media_Paths::source( $selection );
+		}
 		$destination_selection = $selection;
 		if ( empty( $selection['tables'] ) ) {
 			unset( $destination_selection['replacements'] ); }
@@ -1048,7 +1053,7 @@ final class CSM_Controller {
 			foreach ( $selection[ $kind ] as $component ) {
 				$estimates[ $kind ] += $sizes['items'][ $kind ][ $component ] ?? 0; }
 		}
-		$summary          = 'pull' === $direction ? CSM_Plugin::prepare( $selection, $context ) : CSM_Transport::request(
+		$summary = 'pull' === $direction ? CSM_Plugin::prepare( $selection, $context ) : CSM_Transport::request(
 			$peer,
 			'prepare',
 			array(
@@ -1056,6 +1061,8 @@ final class CSM_Controller {
 				'context'   => $context,
 			)
 		);
+		// The destination retains the filename plan; source comparison and stream requests do not need it.
+		unset( $selection['media_source'] );
 		$source_inventory = 'pull' === $direction ? $remote : CSM_Files::inventory( false, false );
 		$scope            = array();
 		foreach ( array( 'plugins', 'themes' ) as $kind ) {

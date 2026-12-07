@@ -45,6 +45,9 @@ def main():
         commands.append(["php", "tests/replacements.php", str(core)])
         commands += [["php", "tests/security-core.php", str(core), mode]
                      for mode in ["admin", "ajax", "anonymous", "invalid", "bad-nonce"]]
+    commands.append(["php", "-d", "disable_functions=is_file", "tests/media-paths.php"])
+    for policy in ["sensitive", "insensitive"]:
+        commands.append(["php", "-d", "disable_functions=is_file", "tests/case-collisions.php", policy])
     commands.append(["php", "-d", "disable_functions=mysqli_thread_id", "tests/database-export-options.php"])
     commands.append([sys.executable, "tests/security.py"])
     failures = []

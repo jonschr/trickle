@@ -614,7 +614,7 @@ final class CSM_Database {
 					if ( false === $decoded ) {
 						throw new RuntimeException( 'Invalid row encoding.' ); }
 					if ( in_array( $columns[ $index ], $text_columns, true ) ) {
-						$decoded = self::replace_cell( $decoded, $pairs, end( $seen ), $columns[ $index ], $columns, $record['values'], $job['id'], $rows + 1 ); }
+						$decoded = self::replace_cell( $decoded, $pairs, end( $seen ), $columns[ $index ], $columns, $record['values'], $job['id'], $rows + 1, $job['selection'] ); }
 					$decoded = self::prefix_key( $decoded, $columns[ $index ], end( $seen ), $prefix );
 					// Hex literals become numbers in MySQL numeric columns; UNHEX returns the original bytes.
 					$values[] = "UNHEX('" . bin2hex( $decoded ) . "')";
@@ -640,11 +640,15 @@ final class CSM_Database {
 	 * @param array  $values Base64-encoded source row.
 	 * @param string $id Transfer identifier.
 	 * @param int    $row One-based aggregate stream row number.
+	 * @param array  $selection Approved destination selection with optional media filename mappings.
 	 * @return string Rewritten cell bytes.
 	 * @throws RuntimeException If replacement fails; the original error is preserved.
 	 */
-	private static function replace_cell( string $value, array $pairs, string $table, string $column, array $columns, array $values, string $id, int $row ): string {
+	private static function replace_cell( string $value, array $pairs, string $table, string $column, array $columns, array $values, string $id, int $row, array $selection = array() ): string {
 		try {
+			if ( ! empty( $selection['media_paths'] ) ) {
+				$value = CSM_Media_Paths::replace_cell( $value, $selection, $column, $columns, $values );
+			}
 			return CSM_Support::replace( $value, $pairs );
 		} catch ( RuntimeException $error ) {
 			$context = array(
@@ -794,7 +798,7 @@ final class CSM_Database {
 						if ( false === $decoded ) {
 							throw new RuntimeException( 'Invalid row encoding.' ); }
 						if ( in_array( $state['columns'][ $i ], $state['text_columns'], true ) ) {
-							$decoded = self::replace_cell( $decoded, $pairs, end( $state['seen'] ), $state['columns'][ $i ], $state['columns'], $record['values'], $job['id'], $state['rows'] + 1 ); }
+							$decoded = self::replace_cell( $decoded, $pairs, end( $state['seen'] ), $state['columns'][ $i ], $state['columns'], $record['values'], $job['id'], $state['rows'] + 1, $job['selection'] ); }
 						$decoded  = self::prefix_key( $decoded, $state['columns'][ $i ], end( $state['seen'] ), $prefix );
 						$values[] = "UNHEX('" . bin2hex( $decoded ) . "')";
 					}

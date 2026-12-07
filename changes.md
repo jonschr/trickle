@@ -1,5 +1,12 @@
 # Changes
 
+## 1.0.11 — 2026-12-07
+
+- Preserve distinct media files whose names differ only by capitalization when transferring to a case-insensitive filesystem. Plan WordPress-style aliases before staging, rewrite attachment metadata and embedded media references, reuse aliases on repeat transfers, and restore original names when transferring back to a case-sensitive destination. Retain filename identities with destination recovery backups.
+- Allow transfer windows to close and reopen while work or recovery continues, preserving retained state and keyboard focus.
+- Keep completed CLI transfers from reopening the progress window during dashboard startup; continue showing unfinished transfers and recovery.
+- Add filesystem-policy, reversible media reference, repeat-transfer, recovery and completed-session regression coverage.
+
 ## 1.0.10 — 2026-12-04
 
 - Record a ready recovery journal for each prepared plugin or theme before replacement starts. Rollback no longer rejects untouched components whose cross-filesystem backup already exists.

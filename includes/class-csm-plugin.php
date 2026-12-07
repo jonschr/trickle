@@ -7,6 +7,7 @@
 
 defined( 'ABSPATH' ) || exit;
 require_once __DIR__ . '/class-csm-timing.php';
+require_once __DIR__ . '/class-csm-media-paths.php';
 require_once __DIR__ . '/class-csm-directories.php';
 
 /**
@@ -377,7 +378,11 @@ final class CSM_Plugin {
 			if ( 'manifest' === $action ) {
 				$manifest = self::manifest( ! empty( $data['refresh'] ), ! isset( $data['selection'] ) );
 				if ( isset( $data['selection'] ) ) {
-					$manifest['git_folders'] = CSM_Files::git_folders( $data['selection'], ! empty( $data['source'] ) ); }
+					$manifest['git_folders'] = CSM_Files::git_folders( $data['selection'], ! empty( $data['source'] ) );
+					if ( ! empty( $data['source'] ) ) {
+						$manifest['media_source'] = CSM_Media_Paths::source( $data['selection'] );
+					}
+				}
 				self::respond( $manifest );
 			}
 			if ( 'media' === $action ) {
@@ -686,6 +691,12 @@ final class CSM_Plugin {
 		}
 		if ( ! $selection['tables'] && ! $selection['plugins'] && ! $selection['themes'] && 'none' === $selection['media'] ) {
 			throw new RuntimeException( 'Select something to transfer.' ); }
+		$media_paths = isset( $selection['media_source'] ) ? CSM_Media_Paths::plan( $selection['media_source'] ) : null;
+		unset( $selection['media_paths'] );
+		if ( null !== $media_paths ) {
+			$selection['media_paths']  = $media_paths['paths'];
+			$selection['media_source'] = $media_paths['source'];
+		}
 		$job = array(
 			'plugin_version' => CSM_VERSION,
 			'credential'     => CSM_Access::owner(),
@@ -699,6 +710,10 @@ final class CSM_Plugin {
 			'files'          => array(),
 			'ops'            => array(),
 		);
+		if ( null !== $media_paths ) {
+			$job['media_paths_before'] = $media_paths['before'];
+			$job['media_paths_after']  = $media_paths['after'];
+		}
 		CSM_Timing::begin( $job['id'], 'prepare' );
 		CSM_Support::private_dir();
 		CSM_Jobs::save( $job );
@@ -847,6 +862,7 @@ final class CSM_Plugin {
 	 * @throws RuntimeException If the operation fails validation or cannot complete safely.
 	 */
 	public static function changes( array $job ): array {
+		self::assert_distinct_destinations( $job );
 		$new     = array();
 		$paths   = array();
 		$checked = 0;
@@ -1005,6 +1021,27 @@ final class CSM_Plugin {
 	// phpcs:enable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber
 
 	/**
+	 * Reject source names that alias on the actual destination filesystem before publication.
+	 *
+	 * @param array $job Destination job and its staged file inventory.
+	 * @throws RuntimeException If distinct source names cannot coexist on the destination.
+	 */
+	private static function assert_distinct_destinations( array $job ): void {
+		$seen = array();
+		foreach ( $job['files'] as $file ) {
+			$key = strtolower( $job['selection']['media_paths'][ $file['path'] ] ?? $file['path'] );
+			if ( isset( $seen[ $key ] ) && $seen[ $key ] !== $file['path'] ) {
+				$target = CSM_Files::destination( $file['path'], $job['selection'] );
+				if ( ! CSM_Media_Paths::case_sensitive( dirname( $target ) ) ) {
+					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception text is data; JSON/CLI and context-escaped UI handlers own output encoding.
+					throw new RuntimeException( 'Destination filesystem cannot store both "' . $seen[ $key ] . '" and "' . $file['path'] . '" because their names differ only by capitalization. Rename the conflicting source files and update their references, or use a case-sensitive destination. No destination files have been replaced.' );
+				}
+			}
+			$seen[ $key ] = $file['path'];
+		}
+	}
+
+	/**
 	 * Advance bounded pre-apply checks while retaining the preview cursor.
 	 *
 	 * @param array &$job Destination job and its durable staging or recovery state.
@@ -1012,6 +1049,9 @@ final class CSM_Plugin {
 	 * @throws RuntimeException If the operation fails validation or cannot complete safely.
 	 */
 	public static function preview_step( array &$job, bool $continuing = false ): ?array {
+		if ( empty( $job['preview_work'] ) ) {
+			self::assert_distinct_destinations( $job );
+		}
 		$timing = hrtime( true );
 		try {
 			$state = $job['preview_work'] ?? array(
@@ -1811,6 +1851,7 @@ final class CSM_Plugin {
 			CSM_Jobs::save( $job ); }
 		if ( ! self::verify_installed_step( $job ) ) {
 			return self::summary( $job ) + array( 'continue' => true ) + $authentication; }
+		CSM_Media_Paths::publish( $job );
 		$job['status']  = 'applied';
 		$job['applied'] = time();
 		CSM_Jobs::save( $job );
@@ -2157,6 +2198,7 @@ final class CSM_Plugin {
 		CSM_Files::cleanup_media_parts( $job );
 		self::end_maintenance( $job['id'] );
 		wp_clear_scheduled_hook( 'trickle_recover', array( $job['id'] ) );
+		CSM_Media_Paths::publish( $job, true );
 		$job['status'] = 'restored';
 		CSM_Jobs::save( $job );
 		CSM_Backups::forget( $job['id'] );

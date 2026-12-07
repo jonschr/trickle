@@ -647,9 +647,10 @@ final class CSM_Support {
 	 *
 	 * @param string $text Input text that may contain serialized values.
 	 * @param array  $pairs Ordered search-to-replacement string pairs.
+	 * @param bool   $paths_only Whether to match complete filename references only.
 	 * @throws RuntimeException If the operation fails validation or cannot complete safely.
 	 */
-	public static function replace( string $text, array $pairs ): string {
+	public static function replace( string $text, array $pairs, bool $paths_only = false ): string {
 		if ( ! $pairs ) {
 			return $text; }
 		// Match JSON slash escapes without decoding/re-encoding unrelated JSON formatting.
@@ -659,7 +660,14 @@ final class CSM_Support {
 				$escaped[ str_replace( '/', '\\/', $find ) ] = str_replace( '/', '\\/', $replacement ); }
 		}
 		$pairs   += $escaped;
-		$replaced = strtr( $text, $pairs );
+		$replaced = $paths_only ? preg_replace_callback(
+			'~(?<![a-zA-Z0-9_./%:-])(?:' . implode( '|', array_map( static fn( $find )=>preg_quote( $find, '~' ), array_keys( $pairs ) ) ) . ')(?=$|[\s"\'<>?#&)\]},;]|%(?:3[Ff]|23|26|22|27|20))~',
+			static fn( $matches )=>$pairs[ $matches[0] ],
+			$text
+		) : strtr( $text, $pairs );
+		if ( null === $replaced ) {
+			throw new RuntimeException( 'Cannot match media filename references.' );
+		}
 		// Leave unrelated values byte-for-byte intact, including malformed legacy serialization.
 		if ( $replaced === $text ) {
 			return $text; }
@@ -667,7 +675,7 @@ final class CSM_Support {
 		if ( is_serialized( $text ) ) {
 			$offset = 0;
 			try {
-				$result = self::serialized( $text, $offset, $pairs );
+				$result = self::serialized( $text, $offset, $pairs, $paths_only );
 				if ( strlen( $text ) !== $offset ) {
 					throw new RuntimeException( 'Unexpected trailing serialized data.' ); }
 				return $result;
@@ -677,7 +685,7 @@ final class CSM_Support {
 				if ( $plain === $text || addslashes( $plain ) !== $text || ! is_serialized( $plain ) ) {
 					throw $error; }
 				$offset = 0;
-				$result = self::serialized( $plain, $offset, $pairs );
+				$result = self::serialized( $plain, $offset, $pairs, $paths_only );
 				if ( strlen( $plain ) !== $offset ) {
 					throw new RuntimeException( 'Unexpected trailing serialized data.' ); }
 				return addslashes( $result );
@@ -692,9 +700,10 @@ final class CSM_Support {
 	 * @param string $s Serialized input value being parsed.
 	 * @param int    &$p Current byte cursor in the serialized input, advanced in place.
 	 * @param array  $pairs Ordered search-to-replacement string pairs.
+	 * @param bool   $paths_only Whether to match complete filename references only.
 	 * @throws RuntimeException If the operation fails validation or cannot complete safely.
 	 */
-	private static function serialized( string $s, int &$p, array $pairs ): string {
+	private static function serialized( string $s, int &$p, array $pairs, bool $paths_only = false ): string {
 		$tail = substr( $s, $p );
 		if ( preg_match( '/^s:(\d+):"/', $tail, $m ) ) {
 			$start  = $p + strlen( $m[0] );
@@ -703,7 +712,7 @@ final class CSM_Support {
 				throw new RuntimeException( 'Invalid serialized string.' ); }
 			$value = substr( $s, $start, $length );
 			$p     = $start + $length + 2;
-			$value = self::replace( $value, $pairs );
+			$value = self::replace( $value, $pairs, $paths_only );
 			return 's:' . strlen( $value ) . ':"' . $value . '";';
 		}
 		if ( preg_match( '/^(a:(\d+):\{|O:\d+:"[^"]*":(\d+):\{)/', $tail, $m ) ) {
@@ -712,7 +721,7 @@ final class CSM_Support {
 			$p     += strlen( $header );
 			$output = $header;
 			for ( $i = 0; $i < $count * 2; $i++ ) {
-				$output .= self::serialized( $s, $p, $pairs ); }
+				$output .= self::serialized( $s, $p, $pairs, $paths_only ); }
 			if ( ( $s[ $p++ ] ?? '' ) !== '}' ) {
 				throw new RuntimeException( 'Invalid serialized container.' ); }
 			return $output . '}';

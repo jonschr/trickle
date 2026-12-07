@@ -522,6 +522,13 @@ final class CSM_Files {
 	 */
 	public static function destination( string $relative, array $selection, bool $check_git = true ): string {
 		self::safe_relative( $relative );
+		if ( str_starts_with( $relative, 'uploads/' ) && isset( $selection['media_paths'][ $relative ] ) ) {
+			$relative = $selection['media_paths'][ $relative ];
+			self::safe_relative( $relative );
+			if ( ! str_starts_with( $relative, 'uploads/' ) ) {
+				throw new RuntimeException( 'Invalid mapped media destination.' );
+			}
+		}
 		if ( self::skipped( $relative, $selection ) ) {
 			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception text is data; JSON/CLI and context-escaped UI handlers own output encoding.
 			throw new RuntimeException( 'Excluded file or protected development folder: ' . $relative ); }
