@@ -83,19 +83,84 @@ final class CSM_Jobs {
 		if ( ! is_string( $digest ) || ! preg_match( '/^[a-f0-9]{64}$/D', $digest ) ) {
 			throw new RuntimeException( 'Invalid transfer checkpoint reference.' );
 		}
-		$dir = self::private_directory( $record['_csm_blob_dir'] ?? CSM_Support::private_dir() . '/job-records/' . $id );
-		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Missing local input is checked immediately and rejected or treated as an absent cache. Read exact local file or input-stream bytes; no outbound HTTP request is made.
-		$raw = @file_get_contents( $dir . '/' . $digest . '.json.gz' );
-		if ( false === $raw || ! hash_equals( $digest, hash( 'sha256', $raw ) ) ) {
+		$dir  = self::private_directory( $record['_csm_blob_dir'] ?? CSM_Support::private_dir() . '/job-records/' . $id );
+		$path = $dir . '/' . $digest . '.json.gz';
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Missing checkpoints fail the digest check before decoding.
+		$actual = @hash_file( 'sha256', $path );
+		if ( false === $actual || ! hash_equals( $digest, $actual ) ) {
 			throw new RuntimeException( 'Transfer checkpoint is missing or changed.' );
 		}
-		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Malformed bounded gzip input is checked as false and rejected by the following validation.
-		$decoded = @gzdecode( $raw, self::MAX_RECORD_BYTES );
-		$job     = false === $decoded ? null : json_decode( $decoded, true, 512, JSON_THROW_ON_ERROR );
+		if ( ! empty( $record['_csm_streamed'] ) ) {
+			$job = self::read_sections( $path );
+		} else {
+			// Legacy checkpoints retain their original gzip/JSON decoding path.
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Read verified local checkpoint bytes, never a remote URL.
+			$raw = file_get_contents( $path );
+			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Invalid bounded gzip input is rejected by the identity validation below.
+			$decoded = @gzdecode( $raw, self::MAX_RECORD_BYTES );
+			$job     = false === $decoded ? null : json_decode( $decoded, true, 512, JSON_THROW_ON_ERROR );
+		}
 		if ( ! is_array( $job ) || ( $job['id'] ?? null ) !== $id || ( $job['status'] ?? null ) !== $record['status'] ) {
 			throw new RuntimeException( 'Invalid transfer checkpoint.' );
 		}
 		return $job;
+	}
+
+	/**
+	 * Read the newline-delimited top-level fields of a complete JSON object.
+	 *
+	 * @param string $path Verified private gzip checkpoint.
+	 * @return array Complete job without retaining a second full JSON representation.
+	 * @throws RuntimeException If the checkpoint framing, size or fields are invalid.
+	 */
+	private static function read_sections( string $path ): array {
+		$fp = gzopen( $path, 'rb' );
+		if ( false === $fp ) {
+			throw new RuntimeException( 'Could not read transfer checkpoint.' );
+		}
+		try {
+			if ( gzgets( $fp, 3 ) !== "{\n" ) {
+				throw new RuntimeException( 'Invalid transfer checkpoint framing.' );
+			}
+			$job    = array();
+			$length = 2;
+			$line   = '';
+			$comma  = false;
+			while ( true ) {
+				$chunk = gzgets( $fp, 65536 );
+				if ( false === $chunk ) {
+					break;
+				}
+				$length += strlen( $chunk );
+				if ( $length > self::MAX_RECORD_BYTES ) {
+					throw new RuntimeException( 'Invalid transfer checkpoint size.' );
+				}
+				$line .= $chunk;
+				if ( ! str_ends_with( $line, "\n" ) ) {
+					continue;
+				}
+				if ( "}\n" === $line ) {
+					if ( $comma || ( ! gzeof( $fp ) && false !== gzgetc( $fp ) ) ) {
+						throw new RuntimeException( 'Unexpected transfer checkpoint data.' );
+					}
+					return $job;
+				}
+				if ( $job && ! $comma ) {
+					throw new RuntimeException( 'Missing transfer checkpoint separator.' );
+				}
+				$comma = str_ends_with( $line, ",\n" );
+				$field = json_decode( '{' . substr( $line, 0, $comma ? -2 : -1 ) . '}', true, 512, JSON_THROW_ON_ERROR );
+				if ( ! is_array( $field ) || count( $field ) !== 1 || array_key_exists( array_key_first( $field ), $job ) ) {
+					throw new RuntimeException( 'Invalid transfer checkpoint field.' );
+				}
+				$job += $field;
+				unset( $field );
+				$line = '';
+			}
+			throw new RuntimeException( 'Incomplete transfer checkpoint.' );
+		} finally {
+			gzclose( $fp );
+		}
 	}
 
 	/**
@@ -129,10 +194,11 @@ final class CSM_Jobs {
 	 * Persist a complete job record and invalidate its superseded cursor.
 	 *
 	 * @param array $job Destination transfer record, including recovery state.
+	 * @param bool  $verify Verify persisted bytes and reference before live mutation.
 	 *
 	 * @throws RuntimeException If validation or the protected operation fails.
 	 */
-	public static function save( array $job ): void {
+	public static function save( array $job, bool $verify = false ): void {
 		$timing = hrtime( true );
 		try {
 			self::require_id( $job['id'] ?? '' );
@@ -147,6 +213,21 @@ final class CSM_Jobs {
 				}
 			}
 			delete_option( '_csm_cursor_' . $job['id'] );
+			if ( $verify ) {
+				// Verify the exact encoded checkpoint without allocating a second decoded job.
+				wp_cache_delete( $key, 'options' );
+				if ( get_option( $key ) !== $record || ( in_array( $job['status'], array( 'staging', 'backup_copy' ), true ) && self::read_cursor( $job['id'] ) ) ) {
+					throw new RuntimeException( 'Could not persist the transfer recovery state.' );
+				}
+				if ( isset( $record['_csm_blob'] ) ) {
+					$path = $record['_csm_blob_dir'] . '/' . $record['_csm_blob'] . '.json.gz';
+					// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Missing or unreadable checkpoint bytes fail the checksum comparison.
+					$digest = @hash_file( 'sha256', $path );
+					if ( false === $digest || ! hash_equals( $record['_csm_blob'], $digest ) ) {
+						throw new RuntimeException( 'Transfer checkpoint is missing or changed.' );
+					}
+				}
+			}
 		} finally {
 			CSM_Timing::add( 'checkpoint.save', $timing, 0 ); }
 	}
@@ -161,30 +242,106 @@ final class CSM_Jobs {
 	 * @throws RuntimeException If validation or the protected operation fails.
 	 */
 	private static function encode_record( array $job ): array {
-		if ( strlen( maybe_serialize( $job ) ) <= self::INLINE_BYTES ) {
+		// Keep promoted jobs file-backed without allocating a serialized copy just to measure them.
+		if ( empty( get_option( '_csm_job_' . $job['id'], array() )['_csm_blob'] ) && strlen( maybe_serialize( $job ) ) <= self::INLINE_BYTES ) {
 			return $job; }
-		$json = CSM_Support::json( $job );
-		if ( strlen( $json ) > self::MAX_RECORD_BYTES ) {
-			throw new RuntimeException( 'Transfer inventory exceeds its checkpoint limit. Narrow the selection.' );
-		}
-		$raw = gzencode( $json, 3 );
-		unset( $json );
-		if ( false === $raw ) {
-			throw new RuntimeException( 'Could not encode transfer checkpoint.' ); }
-		$digest = hash( 'sha256', $raw );
-		$dir    = isset( $job['backup_dir'] ) ? $job['backup_dir'] . '/job-records' : CSM_Support::private_dir() . '/job-records/' . $job['id'];
+		$dir = isset( $job['backup_dir'] ) ? $job['backup_dir'] . '/job-records' : CSM_Support::private_dir() . '/job-records/' . $job['id'];
 		self::private_directory( $dir );
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Create private staging with explicit permissions; no FTP backend may replace it.
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Create private checkpoint storage under the validated private directory.
 		if ( ! is_dir( $dir ) && ! mkdir( $dir, 0700, true ) ) {
-			throw new RuntimeException( 'Cannot create transfer checkpoint storage.' ); }
-		$path = $dir . '/' . $digest . '.json.gz';
-		if ( ! is_file( $path ) ) {
-			CSM_Support::atomic_bytes( $path, $raw ); }
+			throw new RuntimeException( 'Cannot create transfer checkpoint storage.' );
+		}
+		$tmp = $dir . '/checkpoint-' . bin2hex( random_bytes( 8 ) ) . '.tmp';
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Exclusively create a private checkpoint; secure permissions before writing any bytes.
+		$fp = fopen( $tmp, 'xb' );
+		if ( false === $fp ) {
+			throw new RuntimeException( 'Could not create transfer checkpoint.' );
+		}
+		try {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Checkpoints contain private transfer state.
+			if ( ! chmod( $tmp, 0600 ) || false === stream_filter_append(
+				$fp,
+				'zlib.deflate',
+				STREAM_FILTER_WRITE,
+				array(
+					'window' => 31,
+					'level'  => 3,
+				)
+			) ) {
+				throw new RuntimeException( 'Could not encode transfer checkpoint.' );
+			}
+			$length = 0;
+			$buffer = '';
+			foreach ( self::json_chunks( $job ) as $chunk ) {
+				$length += strlen( $chunk );
+				if ( $length > self::MAX_RECORD_BYTES ) {
+					throw new RuntimeException( 'Transfer inventory exceeds its checkpoint limit. Narrow the selection.' );
+				}
+				$buffer .= $chunk;
+				if ( strlen( $buffer ) >= 65536 ) {
+					CSM_Support::write( $fp, $buffer );
+					$buffer = '';
+				}
+			}
+			CSM_Support::write( $fp, $buffer );
+			// Closing flushes the gzip trailer before hashing or publishing the checkpoint.
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Finish the native stream owned by this checkpoint operation.
+			$closed = fclose( $fp );
+			$fp     = null;
+			if ( ! $closed ) {
+				throw new RuntimeException( 'Could not finish transfer checkpoint.' );
+			}
+			$digest = hash_file( 'sha256', $tmp );
+			if ( false === $digest ) {
+				throw new RuntimeException( 'Could not verify transfer checkpoint.' );
+			}
+			$path = $dir . '/' . $digest . '.json.gz';
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Publish only a complete compressed checkpoint, atomically within its private directory.
+			if ( ! is_file( $path ) && ! rename( $tmp, $path ) ) {
+				throw new RuntimeException( 'Could not save transfer checkpoint.' );
+			}
+		} finally {
+			if ( is_resource( $fp ) ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Release a failed checkpoint's native stream.
+				fclose( $fp );
+			}
+			if ( is_file( $tmp ) ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove only this operation's unpublished private checkpoint.
+				unlink( $tmp );
+			}
+		}
 		$record = array_intersect_key( $job, array_flip( array( 'id', 'status', 'credential', 'created', 'plugin_version', 'applied' ) ) );
 		return $record + array(
 			'_csm_blob'     => $digest,
 			'_csm_blob_dir' => $dir,
+			'_csm_streamed' => true,
 		);
+	}
+
+	/**
+	 * Encode one top-level section at a time, matching the reader's memory boundary.
+	 *
+	 * @param array $job Complete checkpoint state.
+	 * @return Generator JSON sections without allocating a second complete encoded job.
+	 */
+	private static function json_chunks( array $job ): Generator {
+		yield "{\n";
+		$first = true;
+		foreach ( $job as $key => $value ) {
+			if ( ! $first ) {
+				yield ",\n";
+			}
+			$first = false;
+			// The wrapper preserves root key types and the native JSON depth check.
+			$section = CSM_Support::json( (object) array( $key => $value ) );
+			$end     = strlen( $section ) - 2;
+			// Bound compression/write buffers as well as the encoded section.
+			for ( $offset = 1; $offset < $end; $offset += 65536 ) {
+				yield substr( $section, $offset, min( 65536, $end - $offset ) );
+			}
+			unset( $section );
+		}
+		yield "\n}\n";
 	}
 
 	/**

@@ -413,7 +413,6 @@
         $('action-destination').textContent = session?.destination || (sites ? destination().url : '');
         const ready=presetsAvailable();
         $('preset-undo').hidden=!presetUndo || !ready;
-        $('recent-wrap').hidden=activePreset!=='recent' || !ready || presetLoading || !!session || !connectionState.recents.some(item=>item.remote_id===connectionState.selected);
         if($('preset-title'))$('preset-title').textContent=presetChosen?'Starting preset':'Choose a preset';
         $('preset-undo').disabled=busy || !!session || inventoryLoading || !!inventoryError;
         if(inventoryLoading || presetLoading || inventoryError)$('stage').disabled=true;
@@ -499,7 +498,6 @@
     }
     async function applyPreset(name, recentProfile=null) {
         if (!name || session || busy || !presetsAvailable()) return;
-        $('recent-wrap').hidden=name!=='recent';
         const request=++presetRequest, site=$('remote-site').value, flow=direction();
         if(name==='recent' && !recentProfile)recentProfile=connectionState.recents.find(item=>item.remote_id===site && item.direction===flow) || null;
         const previous={...currentSelection(),_ui:{chosen:presetChosen,baseline:presetBaseline,active:activePreset}};
@@ -515,7 +513,6 @@
                 await loadSelectedMedia(profile.selection);
                 if(request!==presetRequest || site!==$('remote-site').value || flow!==direction())return;
                 renderMediaGrid();selection=profile.selection;$('recent').value=profile.id;
-                $('recent-wrap').hidden=false;
             } else if(name==='push-git') {
                 const preset=await api('preset',{preset:name,site});
                 selection={...currentSelection(),...preset.selection,enabled_components:['plugins','themes'],expanded_components:[]};
@@ -527,7 +524,7 @@
             }
             if(request!==presetRequest || site!==$('remote-site').value || flow!==direction())return;
             restoreSelection(selection);presetUndo=previous;
-            presetChosen=true;activePreset=name;$('recent-wrap').open=name==='recent';presetBaseline=JSON.stringify({...currentSelection(),expanded_components:undefined});
+            presetChosen=true;activePreset=name;presetBaseline=JSON.stringify({...currentSelection(),expanded_components:undefined});
             document.querySelectorAll('[data-preset-choice]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.presetChoice===name)));
             $('preset-status').textContent='Preset applied. Selections remain editable.';feedback('');
         } catch(error) {
@@ -663,20 +660,41 @@
         return parts;
     }
     function renderRecentMigrations() {
-        const profiles=connectionState.recents.filter(item=>item.remote_id===connectionState.selected).sort((a,b)=>b.started_at-a.started_at);
-        $('recent-wrap').hidden=activePreset!=='recent' || presetLoading || !!session || !profiles.length;
-        $('recents-context').textContent=profiles.length?`${profiles.length} with ${connectionState.connections.find(item=>item.id===connectionState.selected)?.name || 'this site'}`:'';
+        const profiles=[...connectionState.recents].sort((a,b)=>b.started_at-a.started_at).slice(0,3);
+        $('recent-wrap').hidden=!profiles.length;
         const card=profile=>{
             const done=profile.status==='applied', result=profile.result, s=profile.selection || {};
-            const status={applied:'Completed',staged:'Staged · not applied',staging:'Incomplete',applying:'Applying',restored:'Rolled back',cancelled:'Cancelled',failed:'Failed',restoring:'Restoring'}[profile.status] || profile.status;
-            const items=['tables','plugins','themes'].filter(kind=>(s[kind] || []).length).map(kind=>{
-                const names=new Map((profile.scope?.[kind] || []).map(item=>[item.id,item.name+(item.version?' '+item.version:'')]));
-                return `<div><dt>${kind==='tables'?'Database tables':kind==='plugins'?'Plugins':'Themes'}</dt><dd>${(s[kind] || []).map(id=>esc(names.get(id) || id)).join(', ')}</dd></div>`;
-            }).join('');
-            const actual=done && result?`${Number(result.tables || 0)} tables transferred · ${Number(result.files || 0)} files copied${result.unchanged_files?` · ${Number(result.unchanged_files)} unchanged files skipped`:''}`:'';
-            return `<article class="csm-recent-migration"><div class="csm-recent-route"><strong>${profile.direction==='push'?'Push to':'Pull from'} ${esc(profile.remote_name || profile.remote_url)}</strong><span class="csm-recent-outcome" data-completed="${done}">${esc(status)}</span><time>${esc(transferDate(done && profile.completed_at || profile.started_at))}</time></div><p class="csm-recent-scope"><small>Selected scope</small>${recentScope(profile).map(part=>`<span>${esc(part)}</span>`).join('') || 'No components selected'}</p>${actual?`<p class="csm-recent-result">${esc(actual)}</p>`:''}<div class="csm-recent-actions"><details><summary>View selected items</summary><dl>${items}${s.media && s.media!=='none'?`<div><dt>Media</dt><dd>${esc(recentScope(profile).at(-1))}</dd></div>`:''}</dl></details><button type="button" class="button" data-reuse-recent="${esc(profile.id)}" ${busy || session?'disabled':''}>Use these settings</button></div></article>`;
+            const status={applied:'Completed',staged:'Staged',staging:session?.id===profile.id?'In progress':'Incomplete',applying:'In progress',backup_copy:'In progress',restored:'Rolled back',cancelled:'Cancelled',failed:'Failed',restoring:'Restoring'}[profile.status] || profile.status;
+            const tone=done?'success':profile.status==='failed'?'danger':['applying','backup_copy','restoring'].includes(profile.status) || (profile.status==='staging' && session?.id===profile.id)?'progress':['staged','staging'].includes(profile.status)?'warning':'neutral';
+            const route=`${profile.direction==='push'?'Push to':'Pull from'} ${profile.remote_name || profile.remote_url}`;
+            const date=transferDate(done && profile.completed_at || profile.started_at);
+            return `<article class="csm-recent-migration" data-recent-id="${esc(profile.id)}" data-tone="${tone}"><button type="button" class="csm-recent-card" data-view-recent="${esc(profile.id)}" aria-haspopup="dialog"><strong>${esc(route)}</strong><span class="csm-recent-outcome">${esc(status)}</span><time>${esc(date)}</time><span class="screen-reader-text">View transfer details</span></button></article>`;
         };
-        $('recent-list').innerHTML=profiles.slice(0,3).map(card).join('')+(profiles.length>3?`<details class="csm-older-migrations"><summary>${profiles.length-3} older migrations</summary>${profiles.slice(3).map(card).join('')}</details>`:'');
+        $('recent-list').innerHTML=profiles.map(card).join('');
+    }
+    function recentDetails(profile) {
+        const s=profile.selection || {}, result=profile.result || {}, actual=result.transferred;
+        const names=kind=>new Map((profile.scope?.[kind] || []).map(item=>[item.id,item.name+(item.version?' '+item.version:'')]));
+        const list=(title,items,open=false)=>items.length?`<details class="csm-history-group" ${open?'open':''}><summary>${esc(title)} <span>${items.length}</span></summary><ul>${items.map(item=>`<li>${item}</li>`).join('')}</ul></details>`:'';
+        const selected=['tables','plugins','themes'].map(kind=>{
+            const labels=names(kind);
+            return list({tables:'Database tables',plugins:'Plugins',themes:'Themes'}[kind],(s[kind] || []).map(id=>esc(labels.get(id) || id)));
+        }).join('');
+        let transferred='';
+        if(profile.status==='applied') {
+            transferred=`<p class="csm-history-totals">${Number(result.tables || 0)} tables transferred · ${Number(result.files || 0)} files copied${result.unchanged_files?` · ${Number(result.unchanged_files)} unchanged files skipped`:''}</p>`;
+            if(actual) {
+                transferred+=list('Database tables transferred',(actual.tables || []).map(esc));
+                for(const kind of ['plugins','themes']) {
+                    const labels=names(kind);
+                    transferred+=list(kind==='plugins'?'Plugins transferred':'Themes transferred',Object.entries(actual[kind] || {}).map(([id,counts])=>`${esc(labels.get(id) || id)}<small>${Number(counts.copied)} files copied${counts.unchanged?` · ${Number(counts.unchanged)} unchanged`:''}</small>`),true);
+                }
+                const media=actual.media || {};
+                if(media.copied || media.unchanged)transferred+=`<p>Media: ${Number(media.copied || 0)} files copied · ${Number(media.unchanged || 0)} unchanged</p>`;
+            } else transferred+='<p>Item names were not retained for this older transfer. Only the totals above are confirmed.</p>';
+        } else transferred='<p>No completed transfer was confirmed. Staged file counts do not mean the files were applied.</p>';
+        const route=`${profile.direction==='push'?'Push to':'Pull from'} ${profile.remote_name || profile.remote_url}`;
+        return `<p class="csm-recent-detail-route"><strong>${esc(route)}</strong><br>${esc(transferDate(profile.completed_at || profile.started_at))}</p>${profile.error?`<p class="csm-history-error">${esc(profile.error)}</p>`:''}<section class="csm-history-section"><h3>Selected for transfer</h3><p>${recentScope(profile).map(esc).join(' · ') || 'No components selected'}</p>${selected}${s.media && s.media!=='none'?`<p>Media: ${esc(recentScope(profile).at(-1))}</p>`:''}</section><section class="csm-history-section"><h3>Actually ${profile.direction==='push'?'pushed':'pulled'}</h3>${transferred}</section><div class="csm-recent-actions"><button type="button" class="button" data-reuse-recent="${esc(profile.id)}" ${busy || session || !connectionState.connections.some(site=>site.id===profile.remote_id)?'disabled':''}>Use these settings</button></div>`;
     }
     async function reuseRecent(id) {
         if(busy || session)return;
@@ -1311,7 +1329,24 @@
     document.querySelectorAll('[data-filter-kind]').forEach(input => input.addEventListener('change', () => filterComponents(input.dataset.filterKind)));
     $('refresh').addEventListener('click', () => { $('site-menu').open=false;startInventoryLoad(true); });
     $('inventory-retry').addEventListener('click',()=>startInventoryLoad());
-    $('recent-list').addEventListener('click',event=>{const button=event.target.closest('[data-reuse-recent]');if(button)reuseRecent(button.dataset.reuseRecent).catch(fail);});
+    $('recent-list').addEventListener('click',async event=>{
+        const button=event.target.closest('[data-view-recent]');
+        if(!button)return;
+        const id=button.dataset.viewRecent, dialog=$('recent-dialog');
+        dialog.dataset.recentId=id;
+        $('recent-detail').textContent='Loading transfer details…';
+        button.focus();dialog.showModal();
+        try {
+            const profile=await api('recent',{id});
+            if(dialog.open && dialog.dataset.recentId===id)$('recent-detail').innerHTML=recentDetails(profile);
+        } catch(error) {
+            if(dialog.open && dialog.dataset.recentId===id)$('recent-detail').textContent=`Could not load transfer details: ${error.message}`;
+        }
+    });
+    $('recent-detail').addEventListener('click',event=>{
+        const button=event.target.closest('[data-reuse-recent]');
+        if(button){$('recent-dialog').close();reuseRecent(button.dataset.reuseRecent).catch(fail);}
+    });
     $('flip-direction').addEventListener('click',()=>{
         if(busy || session || !connectionState.selected)return;
         $('direction').value=direction()==='pull'?'push':'pull';$('direction').dispatchEvent(new Event('change'));

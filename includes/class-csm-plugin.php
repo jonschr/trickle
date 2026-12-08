@@ -828,6 +828,40 @@ final class CSM_Plugin {
 	}
 
 	/**
+	 * Group confirmed destination items for human-readable transfer history.
+	 *
+	 * @param array $job Destination job and its durable staging or recovery state.
+	 */
+	public static function transferred( array $job ): ?array {
+		if ( 'applied' !== $job['status'] ) {
+			return null;
+		}
+		$items = array(
+			'tables'  => array_column( $job['database'] ?? array(), 'target' ),
+			'plugins' => array(),
+			'themes'  => array(),
+			'media'   => array(
+				'copied'    => 0,
+				'unchanged' => 0,
+			),
+		);
+		foreach ( $job['files'] ?? array() as $file ) {
+			$parts = explode( '/', $file['path'] );
+			$count = empty( $file['unchanged'] ) ? 'copied' : 'unchanged';
+			if ( in_array( $parts[0], array( 'plugins', 'themes' ), true ) && isset( $parts[1] ) ) {
+				$items[ $parts[0] ][ $parts[1] ] ??= array(
+					'copied'    => 0,
+					'unchanged' => 0,
+				);
+				++$items[ $parts[0] ][ $parts[1] ][ $count ];
+			} elseif ( 'uploads' === $parts[0] ) {
+				++$items['media'][ $count ];
+			}
+		}
+		return $items;
+	}
+
+	/**
 	 * Build the destination job status and component counts for the controller.
 	 *
 	 * @param array $job Destination job and its durable staging or recovery state.
@@ -843,6 +877,7 @@ final class CSM_Plugin {
 			'activation_missing' => $job['activation_missing'] ?? array(),
 			'verification'       => $job['verification'] ?? null,
 			'preview'            => $job['preview'] ?? null,
+			'transferred'        => self::transferred( $job ),
 			'skipped_folders'    => $job['selection']['skip_paths'] ?? array(),
 			'created'            => $job['created'],
 			'applied'            => $job['applied'] ?? null,
@@ -1344,12 +1379,6 @@ final class CSM_Plugin {
 			throw new RuntimeException( 'Activate Trickle again to install its required recovery loader before applying file transfers.' ); }
 		$base              = $job['backup_dir'] ?? CSM_Support::backup_dir() . '/' . $job['id'] . '-backup';
 		$job['backup_dir'] = $base;
-		if ( empty( $job['apply_work'] ) ) {
-			CSM_Activation::capture( $job );
-			CSM_Jobs::save( $job );
-			if ( CSM_Jobs::get( $job['id'] ) !== $job ) {
-				throw new RuntimeException( 'Could not persist the transfer recovery state.' ); }
-		}
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Create private staging with explicit permissions; no FTP backend may replace it.
 		if ( ! is_dir( $base ) && ! mkdir( $base, 0700 ) ) {
 			throw new RuntimeException( 'Cannot create rollback storage.' ); }
@@ -1360,6 +1389,7 @@ final class CSM_Plugin {
 				return self::summary( $job ) + array( 'continue' => true ); }
 			if ( isset( $job['preview'] ) && ! hash_equals( $job['preview']['token'], $preview['token'] ) ) {
 				throw new RuntimeException( 'Destination code changed after preview. Discard and prepare again.' ); }
+			CSM_Activation::capture( $job );
 			$plan              = $job['file_plan'];
 			$backup_paths      = array_filter( $plan['paths'], static fn( $path )=>str_starts_with( $path, 'uploads/' ), ARRAY_FILTER_USE_KEY );
 			$job['apply_work'] = array(
@@ -1369,7 +1399,7 @@ final class CSM_Plugin {
 				'cursor'           => 0,
 				'whole_components' => true,
 			);
-			CSM_Jobs::save( $job );
+			CSM_Jobs::save( $job, true );
 		}
 		$work        =&$job['apply_work'];
 		$cursor_path = CSM_Support::private_dir() . '/' . $job['id'] . '-apply.json';
@@ -1519,26 +1549,29 @@ final class CSM_Plugin {
 			// Persist the complete recovery plan before mutation, without rewriting the large job per file.
 			$plan = CSM_Support::json( $ops );
 			CSM_Support::atomic_bytes( $base . '/operations.json', $plan );
-			$job['backup_dir']    = $base;
-			$job['ops_hash']      = hash( 'sha256', $plan );
-			$job['ops']           = array();
-			$job['code_snapshot'] = false;
-			$components           = array(
+			$job['backup_dir']        = $base;
+			$job['ops_hash']          = hash( 'sha256', $plan );
+			$job['ops']               = array();
+			$job['code_snapshot']     = false;
+			$job['component_cleanup'] = array();
+			$components               = array(
 				'plugins' => array(),
 				'themes'  => array(),
 				'media'   => false,
 			);
 			foreach ( $ops as $op ) {
+				if ( ! empty( $op['directory'] ) && ! empty( $op['copy_backend'] ) ) {
+					$job['component_cleanup'][] = $op['stage'];
+				}
 				[$kind, $component] = explode( '/', $op['path'], 3 );
 				if ( 'uploads' === $kind ) {
 					$components['media'] = true; } elseif ( isset( $components[ $kind ] ) && ! in_array( $component, $components[ $kind ], true ) ) {
 					$components[ $kind ][] = $component; }
 			}
+			unset( $plan, $ops );
 			$job['backup_components'] = $components;
 			$job['status']            = 'applying';
-			CSM_Jobs::save( $job );
-			if ( CSM_Jobs::get( $job['id'] ) !== $job ) {
-				throw new RuntimeException( 'Could not persist the transfer recovery state.' ); }
+			CSM_Jobs::save( $job, true );
 		} finally {
 			CSM_Timing::add( 'apply.recovery_plan', $timing, 0 ); }
 	}
@@ -1852,6 +1885,7 @@ final class CSM_Plugin {
 		if ( ! self::verify_installed_step( $job ) ) {
 			return self::summary( $job ) + array( 'continue' => true ) + $authentication; }
 		CSM_Media_Paths::publish( $job );
+		unset( $job['apply_work'], $job['file_plan'], $job['verification_work'] );
 		$job['status']  = 'applied';
 		$job['applied'] = time();
 		CSM_Jobs::save( $job );
@@ -1860,8 +1894,6 @@ final class CSM_Plugin {
 			opcache_reset(); }
 		self::end_maintenance( $job['id'] );
 		wp_clear_scheduled_hook( 'trickle_recover', array( $job['id'] ) );
-		unset( $job['apply_work'], $job['file_plan'], $job['verification_work'] );
-		CSM_Jobs::save( $job );
 		CSM_Progress::finish( 'Transfer complete' );
 		$result = array_merge( self::summary( $job ), $authentication );
 		CSM_Timing::measure(
@@ -2179,6 +2211,12 @@ final class CSM_Plugin {
 			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- Best-effort removal of an obsolete or failed temporary artifact must not mask the primary result. Delete the validated local file during cleanup or recoverable publication.
 			@unlink( $job['apply_work']['install']['temp'] );
 			unset( $job['apply_work']['install'] ); }
+		if ( isset( $job['apply_work'] ) || isset( $job['file_plan'] ) || isset( $job['verification_work'] ) ) {
+			// Resume recovery in a fresh request without retaining the forward-apply inventories too.
+			unset( $job['apply_work'], $job['file_plan'], $job['verification_work'] );
+			CSM_Jobs::save( $job, true );
+			return self::summary( $job ) + array( 'continue' => true );
+		}
 		if ( ! CSM_Support::runtime_lock( true ) ) {
 			CSM_Progress::update(
 				array(

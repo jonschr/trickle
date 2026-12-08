@@ -26,6 +26,7 @@ defined( 'ABSPATH' ) || exit; ?>
 	>
 	<div id="csm-workspace">
 
+		<section class="csm-recents" id="csm-recent-wrap" aria-labelledby="csm-recents-title" hidden><h2 id="csm-recents-title">Recent transfers</h2><div id="csm-recent-list"></div></section><input type="hidden" id="csm-recent">
 		<p class="csm-note" id="csm-retained-note" hidden>A transfer is saved. Closing its window does not cancel it. <button type="button" class="button-link" id="csm-resume-transfer">View transfer</button></p>
 		<div class="csm-workspace-heading"><h2>Set up your transfer</h2></div>
 		<section class="csm-route" aria-label="Transfer route">
@@ -38,7 +39,6 @@ defined( 'ABSPATH' ) || exit; ?>
 			<p class="csm-preset-label"><span id="csm-preset-title">Choose a preset</span><small id="csm-preset-modified" hidden>Modified selections</small></p><div id="csm-preset-choices" role="group" aria-label="Starting preset"></div><div class="csm-preset-row" hidden><label for="csm-preset">Preset</label><select id="csm-preset"><option value="">Choose a preset…</option><option value="pull-db">Pull database</option><option value="pull-db-missing">Pull database + missing plugins</option><option value="push-git">Push version-controlled code</option></select></div>
 			<div class="csm-preset-feedback"><span id="csm-preset-status" role="status">Choose a starting scope above. Switch presets here at any time.</span><button type="button" class="button-link" id="csm-preset-undo" hidden>Undo</button></div>
 		</div>
-		<details class="csm-recents" id="csm-recent-wrap" hidden open><summary><strong>Recent migrations</strong><span id="csm-recents-context"></span></summary><div id="csm-recent-list"></div><input type="hidden" id="csm-recent"></details>
 		<div class="csm-inventory-progress"><p id="csm-inventory-status" role="status" aria-live="polite" hidden></p><button type="button" class="button-link" id="csm-inventory-retry" hidden>Retry loading</button></div>
 		<p class="csm-note" id="csm-version-note"></p>
 
@@ -161,6 +161,10 @@ defined( 'ABSPATH' ) || exit; ?>
 		</details>
 		<button type="button" class="button button-primary" id="csm-connect-site">Save connection</button>
 		<p id="csm-connect-status" class="csm-inline-status" role="status" aria-live="polite">Paste a code to connect.</p><p class="csm-connection-help">Copy from the remote site’s Trickle page. Check its URL first.</p>
+	</dialog>
+	<dialog id="csm-recent-dialog" class="csm-connection-dialog csm-history-dialog" aria-labelledby="csm-recent-dialog-title">
+		<header><h2 id="csm-recent-dialog-title">Transfer details</h2><form method="dialog"><button type="submit" class="button" autofocus>Close</button></form></header>
+		<div id="csm-recent-detail"></div>
 	</dialog>
 	<dialog id="csm-transfer-dialog" class="csm-transfer-dialog" aria-labelledby="csm-action-title">
 		<header class="csm-dialog-heading"><div class="csm-dialog-title"><h2 id="csm-action-title" tabindex="-1">Transfer</h2><span id="csm-completion-elapsed" data-transfer-elapsed hidden></span></div></header>

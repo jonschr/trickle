@@ -186,6 +186,17 @@ final class CSM_Controller {
 		$peer = self::peer( $recent['remote_id'] );
 		if ( $peer['url'] !== $recent['remote_url'] ) {
 			throw new RuntimeException( 'The saved remote site no longer matches this transfer.' ); }
+		if ( empty( $recent['result']['transferred'] ) && 'pull' === $recent['direction'] && 'applied' === $recent['status'] ) {
+			try {
+				$recent['result']['transferred'] = CSM_Plugin::transferred( CSM_Jobs::get( $id ) );
+			} catch ( RuntimeException | JsonException $error ) {
+				// Older records may outlive their destination backup.
+				$recent['result']['transferred'] = null;
+			}
+		}
+		$recent['remote_name'] = html_entity_decode( $recent['remote_name'] ?? $recent['remote_url'], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		$errors                = array_values( array_filter( CSM_Log::entries( $id ), static fn( $entry ) => 'Dashboard request failed' === $entry['event'] ) );
+		$recent['error']       = $errors ? end( $errors )['context']['error'] ?? '' : '';
 		return $recent;
 	}
 
@@ -256,7 +267,7 @@ final class CSM_Controller {
 			'started_at'   => $control['created'],
 			'completed_at' => $summary['applied'] ?? ( $recent[ $control['id'] ]['completed_at'] ?? null ),
 			'status'       => 'staging' === $summary['status'] && $summary['ready'] ? 'staged' : $summary['status'],
-			'result'       => array_intersect_key( $summary, array_flip( array( 'tables', 'files', 'unchanged_files', 'bytes', 'rows' ) ) ),
+			'result'       => array_intersect_key( $summary, array_flip( array( 'tables', 'files', 'unchanged_files', 'bytes', 'rows', 'transferred' ) ) ),
 			'scope'        => $control['scope'] ?? ( $recent[ $control['id'] ]['scope'] ?? array() ),
 		);
 		unset( $entry['selection']['git_overrides'], $entry['selection']['skip_paths'], $entry['selection']['follow_symlinks'] );

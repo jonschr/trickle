@@ -11,12 +11,15 @@ Trickle transfers selected database tables, plugins, themes, and media between W
 
 Treat connection codes like passwords. Selected items replace their destination counterparts. When database tables are included, plugin activation follows the source by default, with an option to retain the destination’s active-plugin list. Transfers without database tables never change that list.
 
+Recent transfers remain visible as compact cards. Open a card to inspect selected scope, confirmed results and available failure details.
+
 ## Transfer behavior
 
 - File comparisons use size and modification time. Matching files are skipped; transferred contents retain stream checksums and installed-file verification.
 - Changed plugins and themes replace complete components, including removal of obsolete files. Protected destination exclusions are retained.
 - Plugins and themes stream into private destination staging. Media streams into adjacent, uniquely named `.part` files in uploads, then renames into place during apply after the existing rollback backup is saved. Media parts contain only media accepted by the existing file policy. Uploads is not a private storage boundary; database and code staging, credentials, and backups stay private. No web-server rewrite rule is required. There is no complete source archive or destination decompression archive. Bounded windows and verified frame-prefix checkpoints support interrupted push and pull requests. Request limits apply to individual steps, not the entire migration.
 - Database exports retain their consistent snapshots. Existing snapshot transfers and explicitly selected chunked transport remain supported.
+- Large checkpoints encode and decode one top-level section at a time, with bounded gzip writes and verified publication. Recovery resumes without keeping forward-apply inventories in memory.
 - Interrupted transfers retain checkpoints for resuming. Failed replacements attempt rollback; three destination backups are retained for manual restoration.
 - Private component preparation and completed-component counters checkpoint in batches. Live replacements retain their durable journals; the complete recovery plan is persisted and checked before replacement begins. Replaying an unacknowledged batch is safe.
 - Database imports use private staging tables before replacement. InnoDB, MyISAM, and MEMORY source tables are supported. Nontransactional source tables require read locks and `LOCK TABLES` permission; writes may wait during export. Related foreign-key tables must be selected together.

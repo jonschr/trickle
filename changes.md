@@ -1,5 +1,13 @@
 # Changes
 
+## 1.0.12 — 2026-12-08
+
+- Show the three most recent transfers as compact cards with status pills. Transfer details distinguish selected scope from confirmed tables, plugin/theme file counts, and media outcomes.
+- Reduce checkpoint memory use for large transfers with sectioned gzip JSON, verified checkpoint publication, and bounded compression writes. Preserve compatibility with existing checkpoints and retained backups.
+- Remove redundant checkpoint saves and per-scalar serialization work while retaining checksums, installed-file verification, and rollback protection.
+- Release forward-apply inventories before resuming interrupted recovery in a fresh request; keep completed backup cleanup from loading a second complete recovery manifest.
+- Add low-memory, corruption, interrupted-write, cleanup, transfer-history, and UI regression coverage.
+
 ## 1.0.11 — 2026-12-07
 
 - Preserve distinct media files whose names differ only by capitalization when transferring to a case-insensitive filesystem. Plan WordPress-style aliases before staging, rewrite attachment metadata and embedded media references, reuse aliases on repeat transfers, and restore original names when transferring back to a case-sensitive destination. Retain filename identities with destination recovery backups.

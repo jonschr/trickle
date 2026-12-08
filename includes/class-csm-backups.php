@@ -24,6 +24,7 @@ final class CSM_Backups {
 	 * Register a completed destination backup for later restoration.
 	 *
 	 * @param array $job Destination transfer record, including recovery state.
+	 * @throws RuntimeException If the recovery plan cannot be verified before staging cleanup.
 	 */
 	public static function retain( array $job ): void {
 		$ids = array_values( array_unique( array_merge( array( $job['id'] ), get_option( '_csm_backups', array() ) ) ) );
@@ -33,9 +34,21 @@ final class CSM_Backups {
 		// Cleanup failure must not turn a successful migration into a rollback.
 		try {
 			CSM_Files::cleanup_media_parts( $job );
-			foreach ( CSM_Plugin::recovery_operations( $job ) as $op ) {
-				if ( ! empty( $op['directory'] ) && ! empty( $op['copy_backend'] ) ) {
-					CSM_Support::remove_tree( $op['stage'] ); }
+			if ( isset( $job['component_cleanup'] ) ) {
+				// Keep cleanup bounded; do not decode component manifests a second time.
+				// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- An unreadable recovery plan fails verification before cleanup.
+				$digest = @hash_file( 'sha256', $job['backup_dir'] . '/operations.json' );
+				if ( false === $digest || ! hash_equals( $job['ops_hash'], $digest ) ) {
+					throw new RuntimeException( 'The file recovery plan is missing or changed.' );
+				}
+				foreach ( $job['component_cleanup'] as $stage ) {
+					CSM_Support::remove_tree( $stage );
+				}
+			} else {
+				foreach ( CSM_Plugin::recovery_operations( $job ) as $op ) {
+					if ( ! empty( $op['directory'] ) && ! empty( $op['copy_backend'] ) ) {
+						CSM_Support::remove_tree( $op['stage'] ); }
+				}
 			}
 			CSM_Segments::cleanup( $job['id'] );
 			CSM_Support::remove_tree( CSM_Support::private_dir() . '/' . $job['id'] );
