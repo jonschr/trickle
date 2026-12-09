@@ -290,9 +290,13 @@
                 item.protected_reason=`Git repository on ${target?.git?'the destination':'the source'}. Skipped by default.`;
             }
             if(gitProtected && gitApproved && !item.protected)item.protected_reason=session?'Git repository. Inclusion approved for this transfer.':'Git repository. Inclusion requires transfer review.';
+            if(item.compatibility_error && !session){
+                item.protected=true;item.git_protected=false;item.symlinks=false;
+                item.protected_reason=`${item.compatibility_error} Update the destination to transfer this ${kind==='themes'?'theme':'plugin'}.`;
+            }
             const change=versionChange(item,target);
             const matching=change.kind==='same';
-            const label=item.git_protected?'Git-protected · skipped':gitProtected && !item.protected?(session?'Git included':'Git review required'):change.label;
+            const label=item.compatibility_error && !session?'Incompatible · skipped':item.git_protected?'Git-protected · skipped':gitProtected && !item.protected?(session?'Git included':'Git review required'):change.label;
             const tone=change.kind;
             const sourceCell=`<span class="csm-source-version"><span>${esc(item.version || '?')}</span></span>`;
             const destinationCell=`<span class="csm-destination-version"><span>${target && target.version!==item.version?`<del>${esc(target.version || '?')}</del> `:!target?'<del>Not installed</del> ':''}<b data-incoming="${esc(item.version || '?')}" data-installed="${esc(target?.version || 'Not installed')}">${esc(item.version || '?')}</b></span><small data-change-label="${esc(label)}">${esc(label)}</small></span>`;
@@ -461,8 +465,8 @@
         $('close-transfer').hidden = false;
         $('close-transfer').textContent = session || busy || cancelling ? 'Close window' : 'Done';
         $('retained-note').hidden = !session;
-        if (transferView && !session && transferMeter.phase === 'cancelled') {
-            $('action-title').textContent = 'Transfer cancelled';
+        if (transferView && !session && ['cancelled','failed'].includes(transferMeter.phase)) {
+            $('action-title').textContent = transferMeter.phase === 'failed' ? 'Transfer failed' : 'Transfer cancelled';
             for (const id of ['stage','apply','rollback','discard','activity']) $(id).hidden = true;
         }
         $('completion-elapsed').hidden = $('transfer-meter').hidden || !$('completion-elapsed').textContent;
@@ -1566,7 +1570,7 @@
                     await api('cancel',{id:route.id});
                     const recovered = await transferRequest('recover', {id:session.id, cancel:true});
                     if (['applied','restored'].includes(recovered.status)) await finishTransfer(recovered, route);
-                    else { transferMeter.finish('cancelled'); session = null; summary = null; await load(); message('Destination unchanged.'); }
+                    else { transferMeter.finish('failed'); error.destinationUnchanged=true; session = null; summary = null; await load(); message('Destination unchanged.'); }
                 } catch (_) { message('Recovery will retry when this page reconnects.'); }
             }
             throw error;

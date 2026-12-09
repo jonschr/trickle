@@ -40,3 +40,8 @@ const markup=fs.readFileSync(__dirname+'/../includes/admin.php','utf8');
 assert(markup.indexOf('id="csm-close-transfer"')>markup.indexOf('>View site</a></div>'),'Done is outside the hidden success completion group');
 c.closeTransferView();assert(!dialog.open,'Done dismisses cancelled result');
 console.log('PASS Cancelled dialog hides transfer actions, updates title and exposes Done independently of success controls.');
+
+c.transferView=true;c.session=null;c.transferMeter.phase='failed';c.syncTransferDialog();
+assert.equal(node('action-title').textContent,'Transfer failed');
+for(const id of ['stage','apply','rollback','discard','activity'])assert(node(id).hidden);
+console.log('PASS Failure cleanup keeps a failed result title with no stale transfer actions.');

@@ -210,7 +210,7 @@
         fail(error) {
             if (!this.timeline) return;
             const message = String(error?.message || error || '');
-            if (this.phase !== 'cancelled') this.notice = {kind:'error',text:message.startsWith('Apply failed; changes rolled back.') ? 'Transfer failed. Changes were rolled back.' : 'Transfer needs attention',error:message};
+            if (this.phase !== 'cancelled') this.notice = {kind:'error',text:error?.destinationUnchanged ? 'Transfer failed. Destination unchanged.' : message.startsWith('Apply failed; changes rolled back.') ? 'Transfer failed. Changes were rolled back.' : 'Transfer needs attention',error:message};
             this.addEvent({id:`error:${message}`,updated:this.clock()/1000,phase:'Transfer needs attention',error:message,state:'failed'});
             this.render(); this.save();
         }
@@ -274,7 +274,7 @@
             const status=this.status();if(el('phase').textContent!==status)el('phase').textContent=status;el('phase').hidden=['complete','restored'].includes(this.phase);
             el('retries').textContent=`${this.retryCount} ${this.retryCount===1?'retry':'retries'}`;el('retries').hidden=!this.retryCount;
             const notice=this.notice;
-            el('notice').textContent=notice?`${notice.text}${notice.kind==='retry'&&notice.until>this.clock()?` in ${Math.ceil((notice.until-this.clock())/1000)}s`:''}`:'';
+            el('notice').textContent=notice?`${notice.text}${notice.kind==='error' && notice.error ? ` ${notice.error}` : ''}${notice.kind==='retry'&&notice.until>this.clock()?` in ${Math.ceil((notice.until-this.clock())/1000)}s`:''}`:'';
             el('notice').dataset.tone=notice?.kind||'normal';el('notice').hidden=!notice;
             const components=this.components(), signature=JSON.stringify(components);
             if(signature!==this.signature){

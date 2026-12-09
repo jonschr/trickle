@@ -175,3 +175,14 @@ assert.match(wrapped.notice.text,/rolled back/);
 wrapped.finish('cancelled');wrapped.fail(new Error(cause));
 assert.equal(wrapped.phase,'cancelled');assert.equal(wrapped.notice,null,'Late original failure does not reopen attention after confirmed cancellation');
 assert(wrapped.events.some(event=>event.error===cause),'Original failure remains in the activity log');
+
+wrapped.finish('failed');
+wrapped.fail(Object.assign(new Error('Ipsum requires WordPress 7.2; destination runs 7.1.5.'),{destinationUnchanged:true}));
+assert.equal(wrapped.phase,'failed');
+assert.equal(wrapped.notice.text,'Transfer failed. Destination unchanged.');
+assert.match(wrapped.notice.error,/Ipsum requires WordPress 7.2/);
+const elements={};
+wrapped.root={querySelector(name){return elements[name]??={textContent:'',dataset:{},style:{setProperty(){}},children:[],replaceChildren(){}};},closest(){return null;},dataset:{}};
+wrapped.components=()=>[];wrapped.events=[];wrapped.render();
+assert.match(elements['[data-meter="notice"]'].textContent,/Destination unchanged.*Ipsum requires WordPress 7.2/);
+console.log('PASS Failed transfer retains a prominent root cause after successful staging cleanup.');

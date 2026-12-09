@@ -1,5 +1,11 @@
 # Changes
 
+## 1.0.14 — 2026-12-09
+
+- Flag incompatible WordPress and PHP requirements in plugin/theme selection, and recheck selected components before preparing a transfer.
+- Keep the original failure reason visible after automatic cleanup, distinguish failed transfers from manual cancellation, and confirm when the destination is unchanged.
+- Include the component name, required WordPress version, destination version and recovery guidance in staged compatibility errors.
+
 ## 1.0.13 — 2026-12-08
 
 - Use smaller database export pages based on average row size, cap options pages at 25 rows, and retry source statement timeouts with smaller pages while preserving snapshot consistency and checksums.

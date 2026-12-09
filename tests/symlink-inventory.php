@@ -3,9 +3,9 @@
 $dir=sys_get_temp_dir().'/trickle-links-'.bin2hex(random_bytes(6));mkdir($dir,0700);
 define('ABSPATH',$dir.'/');define('WP_PLUGIN_DIR',$dir.'/plugins');define('CSM_FILE',$dir.'/plugins/trickle/trickle.php');
 mkdir($dir.'/wp-admin/includes',0700,true);file_put_contents($dir.'/wp-admin/includes/plugin.php','<?php');file_put_contents($dir.'/wp-admin/includes/update.php','<?php');mkdir(WP_PLUGIN_DIR);mkdir($dir.'/themes');
-function get_plugins(){return array_fill_keys(['plain/main.php','nested/main.php','linked/main.php','broken/main.php','excluded/main.php','trickle/trickle.php'],['Name'=>'Fixture','Version'=>'1']);}
+function get_plugins(){return array_fill_keys(['plain/main.php','nested/main.php','linked/main.php','broken/main.php','excluded/main.php','trickle/trickle.php'],['Name'=>'Fixture','Version'=>'1','RequiresWP'=>'7.2','RequiresPHP'=>'8.3']);}
 function get_site_transient($key){return (object)[];}function get_option($key,$default=[]){return $default;}function get_template(){return 'child';}function get_stylesheet(){return 'child';}function esc_url_raw($url,$protocols){return $url;}
-class TestTheme{function get($key){return $key==='Name'?'Child':'1';}function get_screenshot(){return false;}function get_theme_root(){return $GLOBALS['dir'].'/themes';}}
+class TestTheme{function get($key){return ['Name'=>'Child','RequiresWP'=>'7.2','RequiresPHP'=>'8.3'][$key]??'1';}function get_screenshot(){return false;}function get_theme_root(){return $GLOBALS['dir'].'/themes';}}
 function wp_get_themes(){return ['child'=>new TestTheme];}
 require __DIR__.'/../includes/class-csm-files.php';
 function check($ok,$label){if(!$ok)throw new RuntimeException($label);echo "PASS $label\n";}
@@ -15,6 +15,7 @@ try{
  foreach(['node_modules','.git','.env']as$name)symlink($dir.'/absent',WP_PLUGIN_DIR.'/excluded/'.$name);
  mkdir($dir.'/themes/child');symlink(WP_PLUGIN_DIR.'/plain/main.php',$dir.'/themes/child/link.php');
  $inventory=CSM_Files::inventory(false,false);$plugins=array_column($inventory['plugins'],null,'id');
+ check($plugins['plain']['requires_wp']==='7.2' && $plugins['plain']['requires_php']==='8.3' && $inventory['themes'][0]['requires_wp']==='7.2' && $inventory['themes'][0]['requires_php']==='8.3','Plugin/theme inventories expose declared WordPress and PHP requirements');
  check(!$plugins['plain']['protected']&&!$plugins['excluded']['protected'],'Ordinary components and excluded symlinks remain selectable');
  foreach(['nested','linked','broken']as$id)check($plugins[$id]['protected']&&str_contains($plugins[$id]['protected_reason'],'contains symlinks'),$id.' symlinks are detected without following targets');
  foreach(['nested','linked']as$id){$approved=CSM_Files::selection(['plugins'=>[$id],'themes'=>[],'follow_symlinks'=>['plugins/'.$id]]);check($approved['plugins']===[$id],$id.' permits explicit source approval');}

@@ -238,6 +238,19 @@ final class CSM_Controller {
 		foreach ( array( 'plugins', 'themes' ) as $kind ) {
 			$lookup = array_column( $destination[ $kind ] ?? array(), null, 'id' );
 			foreach ( $source[ $kind ] ?? array() as $index => $item ) {
+				$problems = array();
+				foreach ( array(
+					'requires_wp'  => 'wordpress',
+					'requires_php' => 'php',
+				) as $requirement => $runtime ) {
+					$required = $item[ $requirement ] ?? '';
+					$actual   = $destination[ $runtime ] ?? '';
+					if ( $required && $actual && version_compare( $actual, $required, '<' ) ) {
+						$label      = 'requires_wp' === $requirement ? 'WordPress' : 'PHP';
+						$problems[] = 'Requires ' . $label . ' ' . $required . '; destination runs ' . $actual . '.';
+					}
+				}
+				$source[ $kind ][ $index ]['compatibility_error'] = implode( ' ', $problems );
 				$incoming  = trim( (string) ( $item['version'] ?? '' ) );
 				$installed = trim( (string) ( $lookup[ $item['id'] ]['version'] ?? '' ) );
 				// Unknown/custom version labels must never get a guessed upgrade recommendation.
@@ -1052,6 +1065,19 @@ final class CSM_Controller {
 		} elseif ( 'push' === $direction && ( ( $selection['media'] ?? 'none' ) !== 'none' || ! empty( $selection['tables'] ) ) ) {
 			$selection['media_source'] = CSM_Media_Paths::source( $selection );
 		}
+		$local_runtime = array(
+			'wordpress' => get_bloginfo( 'version' ),
+			'php'       => PHP_VERSION,
+		);
+		$components    = self::compare_components( 'pull' === $direction ? $remote : ( $selection['plugins'] || $selection['themes'] ? CSM_Files::inventory( false, false ) : array() ), 'pull' === $direction ? $local_runtime : $remote );
+		foreach ( array( 'plugins', 'themes' ) as $kind ) {
+			foreach ( $components[ $kind ] ?? array() as $item ) {
+				if ( in_array( $item['id'], $selection[ $kind ], true ) && ! CSM_Files::skipped( $kind . '/' . $item['id'], $selection ) && $item['compatibility_error'] ) {
+					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception text is data; JSON/CLI and escaped UI handlers own output encoding.
+					throw new RuntimeException( $item['name'] . ': ' . $item['compatibility_error'] . ' Deselect this component or update the destination before retrying. Transfer not started.' );
+				}
+			}
+		}
 		$destination_selection = $selection;
 		if ( empty( $selection['tables'] ) ) {
 			unset( $destination_selection['replacements'] ); }
@@ -1077,7 +1103,7 @@ final class CSM_Controller {
 		);
 		// The destination retains the filename plan; source comparison and stream requests do not need it.
 		unset( $selection['media_source'] );
-		$source_inventory = 'pull' === $direction ? $remote : CSM_Files::inventory( false, false );
+		$source_inventory = $components;
 		$scope            = array();
 		foreach ( array( 'plugins', 'themes' ) as $kind ) {
 			$lookup = array_column( $source_inventory[ $kind ] ?? array(), null, 'id' );

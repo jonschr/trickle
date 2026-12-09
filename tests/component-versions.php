@@ -16,3 +16,14 @@ foreach([
 }
 $result=$method->invoke(null,['plugins'=>[['id'=>'new','version'=>'1.0']]],['plugins'=>[]]);check($result['plugins'][0]['version_order']===null,'New installation has no invented destination version');
 echo "$checks component version checks passed.\n";
+
+foreach (['plugins','themes'] as $kind) {
+ $incoming=[$kind=>[['id'=>'ipsum','name'=>'Ipsum','requires_wp'=>'7.2','requires_php'=>'8.4']]];
+ $result=$method->invoke(null,$incoming,['wordpress'=>'7.1.5','php'=>'8.3.9']);
+ check(str_contains($result[$kind][0]['compatibility_error'],'Requires WordPress 7.2; destination runs 7.1.5.'),'WordPress mismatch is identified before upload for '.$kind);
+ check(str_contains($result[$kind][0]['compatibility_error'],'Requires PHP 8.4; destination runs 8.3.9.'),'PHP mismatch is identified before upload for '.$kind);
+ $result=$method->invoke(null,$incoming,['wordpress'=>'7.2','php'=>'8.4.28']);
+ check($result[$kind][0]['compatibility_error']==='','Equal or newer destination meets requirements for '.$kind);
+ $result=$method->invoke(null,$incoming,[]);
+ check($result[$kind][0]['compatibility_error']==='','Missing legacy runtime metadata does not invent incompatibility for '.$kind);
+}

@@ -256,13 +256,15 @@ final class CSM_Files {
 				continue; }
 			$icons          = ( $plugin_updates->response[ $file ] ?? $plugin_updates->no_update[ $file ] ?? null )->icons ?? array();
 			$plugins[ $id ] = array(
-				'id'        => $id,
-				'name'      => $data['Name'],
-				'version'   => $data['Version'],
-				'update'    => $plugin_updates->response[ $file ]->new_version ?? null,
-				'icon'      => esc_url_raw( $icons['svg'] ?? $icons['2x'] ?? $icons['1x'] ?? '', array( 'http', 'https' ) ),
-				'active'    => in_array( $file, $active_plugins, true ),
-				'protected' => basename( dirname( CSM_FILE ) ) === $id,
+				'id'           => $id,
+				'name'         => $data['Name'],
+				'version'      => $data['Version'],
+				'requires_wp'  => $data['RequiresWP'] ?? '',
+				'requires_php' => $data['RequiresPHP'] ?? '',
+				'update'       => $plugin_updates->response[ $file ]->new_version ?? null,
+				'icon'         => esc_url_raw( $icons['svg'] ?? $icons['2x'] ?? $icons['1x'] ?? '', array( 'http', 'https' ) ),
+				'active'       => in_array( $file, $active_plugins, true ),
+				'protected'    => basename( dirname( CSM_FILE ) ) === $id,
 			);
 
 			$path     = WP_PLUGIN_DIR . '/' . $id;
@@ -281,13 +283,15 @@ final class CSM_Files {
 		foreach ( wp_get_themes() as $id => $theme ) {
 			$screenshot = $theme->get_screenshot();
 			$themes[]   = array(
-				'id'      => $id,
-				'name'    => $theme->get( 'Name' ),
-				'version' => $theme->get( 'Version' ),
-				'update'  => $theme_updates->response[ $id ]['new_version'] ?? null,
-				'icon'    => esc_url_raw( $screenshot ? $screenshot : '', array( 'http', 'https' ) ),
-				'parent'  => $theme->get( 'Template' ),
-				'active'  => in_array( $id, $active_themes, true ),
+				'id'           => $id,
+				'name'         => $theme->get( 'Name' ),
+				'version'      => $theme->get( 'Version' ),
+				'requires_wp'  => $theme->get( 'RequiresWP' ),
+				'requires_php' => $theme->get( 'RequiresPHP' ),
+				'update'       => $theme_updates->response[ $id ]['new_version'] ?? null,
+				'icon'         => esc_url_raw( $screenshot ? $screenshot : '', array( 'http', 'https' ) ),
+				'parent'       => $theme->get( 'Template' ),
+				'active'       => in_array( $id, $active_themes, true ),
 			);
 
 			$path     = $theme->get_theme_root() . '/' . $id;

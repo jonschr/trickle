@@ -1044,7 +1044,7 @@ final class CSM_Plugin {
 				if ( $headers['php'] && version_compare( PHP_VERSION, $headers['php'], '<' ) ) {
 					throw self::compatibility_error( $job, $file, 'requires PHP ' . $headers['php'] . '; destination uses PHP ' . PHP_VERSION ); }
 				if ( $headers['wp'] && version_compare( get_bloginfo( 'version' ), $headers['wp'], '<' ) ) {
-					throw new RuntimeException( $file['path'] . ' requires WordPress ' . $headers['wp'] ); }
+					throw self::compatibility_error( $job, $file, 'requires WordPress ' . $headers['wp'] . '; destination uses WordPress ' . get_bloginfo( 'version' ) ); }
 			}
 			if ( str_ends_with( $file['path'], '.php' ) ) {
 				try {

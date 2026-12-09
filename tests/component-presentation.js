@@ -134,3 +134,13 @@ for(const kind of ['plugins','themes']){
  a.version=b.version='';a.version_order=b.version_order=null;context.components(kind);const unknown=controls[kind].innerHTML.split('class="csm-component csm-code-component"').find(row=>row.includes(`value="${a.id}"`));assert.match(unknown,/data-version-match="false"/);
 }
 console.log('PASS WordPress-equal versions match in push/pull despite different metadata; unknown versions are not matched.');
+
+for(const isPull of [true,false])for(const kind of ['plugins','themes']){
+ pull=isPull;const src=isPull?remote:local,entry=src[kind][0];
+ entry.compatibility_error='Requires WordPress 7.2; destination runs 7.1.5.';
+ context.components(kind);
+ const row=controls[kind].innerHTML.split('class="csm-component csm-code-component"').find(row=>row.includes(`value="${entry.id}"`));
+ assert.match(row,/Incompatible · skipped/);assert.match(row,/Requires WordPress 7.2; destination runs 7.1.5/);assert.match(row,/data-protected="true"[^>]* disabled/);
+ delete entry.compatibility_error;
+}
+console.log('PASS Incompatible components are visibly skipped and disabled in both transfer directions.');
