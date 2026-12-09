@@ -15,6 +15,10 @@
     const tableSort = {key:'source_bytes', descending:true};
     const componentKinds = ['tables', 'plugins', 'themes', 'media'];
     function setPanelOpen(kind, open) {
+        if (open) for (const other of componentKinds) if (other !== kind) {
+            $(other + '-body').hidden = true;
+            $('disclose-' + other).setAttribute('aria-expanded', 'false');
+        }
         $(kind + '-body').hidden = !open;
         const button = $('disclose-' + kind);
         button.setAttribute('aria-expanded', String(open));
@@ -48,7 +52,7 @@
         checkbox.checked = enabled; setPanelOpen(kind, enabled);
         if (selectItems) {
             const itemKind = kind === 'media' ? 'media_ids' : kind;
-            document.querySelectorAll(`input[data-kind="${itemKind}"]:not([data-protected="true"])`).forEach(input => { input.checked = kind === 'media' ? false : enabled; });
+            document.querySelectorAll(`input[data-kind="${itemKind}"]:not([data-protected="true"])`).forEach(input => { input.checked = kind !== 'media' && enabled && ((input.dataset.downgrade !== 'true' && input.dataset.versionMatch !== 'true') || input.checked); });
             if (kind === 'media') { $('media-mode').value = enabled ? 'all' : 'none'; renderMedia(); }
         }
     }
@@ -69,7 +73,7 @@
         if (generation !== null && generation !== cancellation) throw cancelled();
         if (result?.nonce) CSM.nonce = result.nonce;
         if (['rename_connection','remove_connection'].includes(op)) connectionRevision++;
-        if (!['manifest','compare_component','warm_media','estimates'].includes(op) && Array.isArray(result?.state?.connections)) renderConnections(result.state);
+        if (!['manifest','warm_media','estimates'].includes(op) && Array.isArray(result?.state?.connections)) renderConnections(result.state);
         return result;
     }
     function message(text) { $('status').textContent = text; }
@@ -254,7 +258,7 @@
         } catch (_) { /* Missing artwork uses the category icon. */ }
         return `<span class="csm-identity-icon csm-icon-${kind}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">${shapes[kind]}</svg>${image}</span>`;
     }
-    const selectAll = kind => `<label class="csm-select-heading"><input type="checkbox" class="csm-select-all" data-select-kind="${kind}" aria-label="Select all ${kind === 'tables' ? 'database tables' : kind}"><span${kind === 'tables' ? ' class="screen-reader-text"' : ''}>${kind === 'plugins' ? 'Plugin' : kind === 'themes' ? 'Theme' : 'Select all database tables'}</span></label>`;
+    const selectAll = kind => `<label class="csm-select-heading"><input type="checkbox" class="csm-select-all" data-select-kind="${kind}" aria-label="Select all ${kind === 'tables' ? 'database tables' : kind + ' except same versions and downgrades'}"><span${kind === 'tables' ? ' class="screen-reader-text"' : ''}>${kind === 'plugins' ? 'Plugin' : kind === 'themes' ? 'Theme' : 'Select all database tables'}</span></label>`;
     function siteLabel(site) {
         const peer=typeof connectionState==='undefined'?null:connectionState.connections.find(peer=>peer.url===site.url);
         return peer?.name || site.name || site.url;
@@ -265,7 +269,7 @@
         if(item.version && (item.version===target.version || item.version_order===0))return {kind:'same',label:'Same version'};
         if(item.version_order>0)return {kind:'upgrade',label:'Upgrade'};
         if(item.version_order<0)return {kind:'downgrade',label:'Downgrade'};
-        return {kind:'different',label:'Different'};
+        return {kind:'different',label:'Version unverified'};
     }
     function components(kind) {
         if (kind === 'tables') { renderTables(); return; }
@@ -287,12 +291,12 @@
             }
             if(gitProtected && gitApproved && !item.protected)item.protected_reason=session?'Git repository. Inclusion approved for this transfer.':'Git repository. Inclusion requires transfer review.';
             const change=versionChange(item,target);
-            const matching=!!target && !!item.metadata_signature && item.metadata_signature===target.metadata_signature;
-            const label=item.git_protected?'Git-protected · skipped':gitProtected && !item.protected?(session?'Git included':'Git review required'):matching?'Size and timestamps match':change.kind==='same'?(item.metadata_signature && target?.metadata_signature?'Files differ':'Metadata not compared'):change.label;
-            const tone=item.protected?'protected':matching?'same':change.kind==='same'?'different':change.kind;
+            const matching=change.kind==='same';
+            const label=item.git_protected?'Git-protected · skipped':gitProtected && !item.protected?(session?'Git included':'Git review required'):change.label;
+            const tone=change.kind;
             const sourceCell=`<span class="csm-source-version"><span>${esc(item.version || '?')}</span></span>`;
-            const destinationCell=`<span class="csm-destination-version"><span>${target && target.version!==item.version?`<del>${esc(target.version || '?')}</del> `:!target?'<del>Not installed</del> ':''}<b data-incoming="${esc(item.version || '?')}" data-installed="${esc(target?.version || 'Not installed')}">${esc(item.version || '?')}</b></span><small data-change-label="${esc(label)}">${esc(label)}</small>${item.protected_reason?`<span class="csm-blocked-reason">${esc(item.protected_reason)}${item.git_protected?`<button type="button" class="button-link" data-include-git="${esc(item.id)}" data-git-kind="${kind}" ${busy || session?'disabled':''}>Include Git files</button>`:''}${item.symlinks?`<button type="button" class="button-link csm-follow-links" data-follow-links="${esc(item.id)}" data-follow-kind="${kind}">Include linked files</button>`:''}</span>`:''}</span>`;
-            html+=`<div class="csm-component csm-code-component" data-change="${tone}"><label class="csm-component-identity"><input type="checkbox" data-kind="${kind}" data-protected="${!!item.protected}" aria-label="Transfer ${esc(item.name)}" value="${esc(item.id)}" ${item.protected?'disabled':''}><strong>${esc(item.name)}</strong></label>${pull?destinationCell+sourceCell:sourceCell+destinationCell}</div>`;
+            const destinationCell=`<span class="csm-destination-version"><span>${target && target.version!==item.version?`<del>${esc(target.version || '?')}</del> `:!target?'<del>Not installed</del> ':''}<b data-incoming="${esc(item.version || '?')}" data-installed="${esc(target?.version || 'Not installed')}">${esc(item.version || '?')}</b></span><small data-change-label="${esc(label)}">${esc(label)}</small></span>`;
+            html+=`<div class="csm-component csm-code-component" data-change="${tone}"><label class="csm-component-identity"><input type="checkbox" data-kind="${kind}" data-protected="${!!item.protected}" data-downgrade="${change.kind==='downgrade'}" data-version-match="${matching}" aria-label="Transfer ${esc(item.name)}" value="${esc(item.id)}" ${item.protected?'disabled':''}><strong>${esc(item.name)}</strong></label>${pull?destinationCell+sourceCell:sourceCell+destinationCell}${item.protected_reason?`<span class="csm-blocked-reason">${esc(item.git_protected?'':item.protected_reason)}${item.git_protected?`<button type="button" class="button-link" data-include-git="${esc(item.id)}" data-git-kind="${kind}" ${busy || session?'disabled':''}>Include Git files</button>`:''}${item.symlinks?`<button type="button" class="button-link csm-follow-links" data-follow-links="${esc(item.id)}" data-follow-kind="${kind}">Include linked files</button>`:''}</span>`:''}</div>`;
         }
         $(kind).innerHTML=html+'</div></div>';
         const nextScroll=$(kind).querySelector('.csm-code-scroll');
@@ -332,7 +336,7 @@
             const action = `Sort by ${key === 'name' ? 'table name' : label.toLowerCase() + ' size'} ${nextDescending ? 'descending' : 'ascending'}`;
             return `<th scope="col" aria-sort="${active ? (tableSort.descending ? 'descending' : 'ascending') : 'none'}">${key === 'name' ? '<div class="csm-table-name-heading">' + selectAll('tables') : ''}<button type="button" class="csm-sort" data-sort="${key}" aria-label="${esc(action)}" title="${esc(action)}"><span>${esc(label)}</span><svg viewBox="0 0 32 32" width="20" height="20" aria-hidden="true" focusable="false" fill="currentColor"><path d="${path}"/></svg></button>${key === 'name' ? '</div>' : ''}</th>`;
         }).join('');
-        $('tables').innerHTML = `<p class="csm-table-context">${siteColumns.map(([,label,site])=>`<span><strong>${label}:</strong> ${esc(siteLabel(site))}</span>`).join('')}</p><p class="csm-scroll-hint">Scroll horizontally to compare both sites.</p><div class="csm-table-scroll" role="region" aria-label="Database table comparison" tabindex="0"><table class="csm-data-table"><colgroup><col class="csm-table-name-column"><col class="csm-table-engine-column"><col><col></colgroup><caption class="screen-reader-text">Database tables. Activate a column heading to sort; activate it again to reverse the order. Sizes include data and indexes. Size sorting uses bytes, not row counts.</caption><thead><tr>${headers}</tr></thead><tbody>${rows.map(({item, target}) => {
+        $('tables').innerHTML = `<p class="csm-scroll-hint">Scroll horizontally to compare both sites.</p><div class="csm-table-scroll" role="region" aria-label="Database table comparison" tabindex="0"><table class="csm-data-table"><colgroup><col class="csm-table-name-column"><col class="csm-table-engine-column"><col><col></colgroup><caption class="screen-reader-text">Database tables. Activate a column heading to sort; activate it again to reverse the order. Sizes include data and indexes. Size sorting uses bytes, not row counts.</caption><thead><tr>${headers}</tr></thead><tbody>${rows.map(({item, target}) => {
             const position=max===min?0:(item.bytes-min)/(max-min);
             const band=position<=.5?'small':'large', mix=(position<=.5?position:position-.5)*200;
             const sourceCell=`<td class="csm-table-source" data-size-band="${band}" style="--csm-size-mix:${mix}%">${pill(item)}</td>`;
@@ -348,13 +352,16 @@
         for (const kind of ['plugins', 'themes', 'tables', 'media_ids']) {
             counts[kind] = !sites && session?.selection ? (session.selection[kind] || []).length : $('enable-' + (kind === 'media_ids' ? 'media' : kind)).checked ? document.querySelectorAll(`input[data-kind="${kind}"]:checked`).length : 0;
             if (kind !== 'media_ids') {
-                const total = document.querySelectorAll(`input[data-kind="${kind}"]:not([data-protected="true"])`).length;
+                const inputs = [...document.querySelectorAll(`input[data-kind="${kind}"]:not([data-protected="true"])`)];
+                const total = inputs.length;
                 $(kind + '-summary').textContent = sites ? `${counts[kind]} of ${total} selected` : `${counts[kind]} selected`;
                 const checkbox = document.querySelector(`.csm-select-all[data-select-kind="${kind}"]`);
                 if (checkbox) {
-                    checkbox.checked = total > 0 && counts[kind] === total;
-                    checkbox.indeterminate = counts[kind] > 0 && counts[kind] < total;
-                    checkbox.disabled = busy || !!session || total === 0;
+                    const eligible = inputs.filter(input => (input.dataset.downgrade !== 'true' && input.dataset.versionMatch !== 'true'));
+                    const selected = counts[kind] ? eligible.filter(input => input.checked).length : 0;
+                    checkbox.checked = eligible.length > 0 && selected === eligible.length;
+                    checkbox.indeterminate = selected > 0 && selected < eligible.length;
+                    checkbox.disabled = busy || !!session || eligible.length === 0;
                 }
             }
         }
@@ -364,10 +371,12 @@
             $(kind).querySelectorAll('.csm-code-component').forEach(row=>{
                 const input=row.querySelector('input[data-kind]'), status=row.querySelector('[data-change-label]');
                 const included=$('enable-'+kind).checked && input.checked;row.dataset.included=String(included);
-                if(status)status.textContent=included && status.dataset.changeLabel==='Size and timestamps match' && $(kind+'-force').checked?'Matching · forced':status.dataset.changeLabel;
+                if(status)status.textContent=included && status.dataset.changeLabel==='Same version' && $(kind+'-force').checked?'Same version · forced':status.dataset.changeLabel;
                 if(included){const key=status?.dataset.changeLabel || '';outcomes[key]=(outcomes[key]||0)+1;}
+                else if($('enable-'+kind).checked && input.dataset.downgrade==='true' && input.dataset.protected!=='true')outcomes['Downgrade skipped']=(outcomes['Downgrade skipped']||0)+1;
+                else if($('enable-'+kind).checked && input.dataset.versionMatch==='true' && input.dataset.protected!=='true')outcomes['Version match skipped']=(outcomes['Version match skipped']||0)+1;
             });
-            const labels=Object.entries(outcomes).map(([label,n])=>`${n} ${label==='Metadata not compared'?'unverified':label==='Size and timestamps match'?($(kind+'-force').checked?'matching forced':'matching skipped'):label==='Files differ'?(n===1?'file differs':'files differ'):label.toLowerCase()+(n===1?'':'s')}`);
+            const labels=Object.entries(outcomes).map(([label,n])=>`${n} ${label==='Version match skipped'?(n===1?'version match skipped':'version matches skipped'):label==='Downgrade skipped'?(n===1?'downgrade skipped':'downgrades skipped'):label==='Version unverified'?'unverified':label.toLowerCase()+(n===1?'':'s')}`);
             $(kind+'-summary').textContent=$('enable-'+kind).checked?(labels.join(' · ') || 'Empty selection'):'Not included';
         }
         document.querySelectorAll('.csm-sort').forEach(button => { button.disabled = busy || !sites; });
@@ -381,7 +390,6 @@
         const media = ['all','compare'].includes(mode) ? ((sites ? $('media-force').checked : session?.selection?.media_force) ? 'All media files · forced' : 'All media files') : mode === 'changed' ? 'Changed media files' : mode === 'uploaded' ? 'Attachments by upload date' : mode === 'selected' ? `${counts.media_ids} attachment${counts.media_ids === 1 ? '' : 's'} selected` : 'No media files';
         $('media-summary').textContent = media;
         $('selection-summary').textContent = `${counts.tables} table${counts.tables === 1 ? '' : 's'} · ${counts.plugins} plugin${counts.plugins === 1 ? '' : 's'} · ${counts.themes} theme${counts.themes === 1 ? '' : 's'} · ${media.toLowerCase()}`;
-        if($('included-summary'))$('included-summary').textContent=`${componentKinds.filter(kind=>$('enable-'+kind).checked).length} components included`;
 
         const selected = counts.plugins + counts.themes + counts.tables > 0 || (mode !== 'none' && (mode !== 'selected' || counts.media_ids > 0));
         const validMediaDates = mode !== 'uploaded' || (!!($('media-after').value || $('media-before').value) && (!$('media-after').value || !$('media-before').value || $('media-after').value <= $('media-before').value));
@@ -409,6 +417,22 @@
     function presetsAvailable() {
         return !!sites && !inventoryLoading && !inventoryError && versionsMatch() && transferVersionMatches();
     }
+    let recentExitAnimation = null;
+    function syncRecentVisibility() {
+        const wrap=$('recent-wrap'), hide=presetChosen || !!session || !connectionState.recents.length;
+        wrap.inert=hide;
+        if(!hide) {
+            recentExitAnimation?.cancel();recentExitAnimation=null;
+            if(wrap.style)wrap.style.overflow='';wrap.hidden=false;return;
+        }
+        if(wrap.hidden || recentExitAnimation)return;
+        if(!wrap.animate || !connectionState.recents.length || matchMedia('(prefers-reduced-motion: reduce)').matches) { wrap.hidden=true;return; }
+        wrap.style.overflow='hidden';
+        const animation=wrap.animate([{height:`${wrap.getBoundingClientRect().height}px`,opacity:1,marginBottom:getComputedStyle(wrap).marginBottom},{height:'0px',opacity:0,marginBottom:'0px'}],{duration:180,easing:'cubic-bezier(.16,1,.3,1)',fill:'forwards'});
+        recentExitAnimation=animation;
+        const clear=()=>{if(recentExitAnimation===animation){recentExitAnimation=null;wrap.style.overflow='';}};
+        animation.finished.then(()=>{if(recentExitAnimation===animation){wrap.hidden=true;animation.cancel();clear();}},clear);
+    }
     function updateSetup() {
         $('action-destination').textContent = session?.destination || (sites ? destination().url : '');
         const ready=presetsAvailable();
@@ -418,10 +442,10 @@
         if(inventoryLoading || presetLoading || inventoryError)$('stage').disabled=true;
         document.querySelectorAll('input[data-component]').forEach(input=>input.disabled=busy || !!session || !sites || inventoryLoading || !!inventoryError);
         $('preset').disabled = busy || !!session || !ready;
-        document.querySelectorAll('[data-verify-matching]').forEach(button=>button.disabled=busy || !!session || !sites);
         $('selection-workspace').hidden=(!presetChosen || !ready) && !session;
-        if($('preset-choices'))$('preset-choices').querySelectorAll('button').forEach(button=>button.disabled=busy || !!session || !ready || !connectionState.selected || button.dataset.presetChoice==='recent' && !connectionState.recents.some(item=>item.remote_id===$('remote-site').value && item.direction===direction()));
-        $('transfer-shortcuts').hidden=!connectionState.selected || !ready;
+        if($('preset-choices'))$('preset-choices').querySelectorAll('button').forEach(button=>button.disabled=busy || !!session || !ready || !connectionState.selected);
+        $('transfer-shortcuts').hidden=!connectionState.selected || !ready || presetChosen || !!session;
+        syncRecentVisibility();
         $('flip-direction').disabled=busy || !!session || !connectionState.selected;
         const menu=$('site-menu');if(busy || session)menu.open=false;
         $('site-menu-toggle').setAttribute('aria-disabled',String(busy || !!session));
@@ -472,8 +496,8 @@
     }
     function filterComponents(kind) {
         const search = $('search-' + kind), filter = $('filter-' + kind);
-        if (!search || !filter || !sites) return;
-        const query = search.value.trim().toLocaleLowerCase(), mode = filter.value;
+        if (!search || !sites) return;
+        const query = search.value.trim().toLocaleLowerCase(), mode = filter?.value || 'all';
         const lookup = new Map(destination()[kind].map(item => [kind === 'tables' ? item.id.slice(destination().prefix.length) : item.id, item]));
         const inventory = new Map(source()[kind].map(item => [item.id, item]));
         let total = 0, shown = 0;
@@ -481,19 +505,18 @@
             const item = inventory.get(input.value), target = lookup.get(kind === 'tables' ? input.value.slice(source().prefix.length) : input.value);
             const row = input.closest(kind === 'tables' ? 'tr' : '.csm-component');
             if (!item || !row) return;
-            const verifiedMatch = kind !== 'tables' && target && !!item.metadata_signature && item.metadata_signature === target.metadata_signature;
+            const verifiedMatch = kind !== 'tables' && versionChange(item,target).kind === 'same';
             const showMatching = kind === 'tables' || $(kind+'-force')?.checked || $('show-matching-' + kind)?.checked || mode === 'selected';
-            const matches = (!verifiedMatch || showMatching) && `${item.name} ${item.id}`.toLocaleLowerCase().includes(query) && (mode === 'all' || mode === 'selected' && input.checked || mode === 'updates' && !!(item.update || target?.update) || mode === 'different' && (!target || (item.version !== target.version && item.version_order !== 0 || !!item.metadata_signature && !!target.metadata_signature && item.metadata_signature !== target.metadata_signature)));
+            const matches = (!verifiedMatch || showMatching) && `${item.name} ${item.id}`.toLocaleLowerCase().includes(query) && (mode === 'all' || mode === 'selected' && input.checked || mode === 'updates' && !!(item.update || target?.update) || mode === 'different' && (!target || (item.version !== target.version && item.version_order !== 0)));
             row.hidden = !matches; total++; if (matches) shown++;
         });
-        if($('options-summary-'+kind))$('options-summary-'+kind).textContent=query?'Search active':mode!=='all'?'Filter active':kind!=='tables' && $(kind+'-force')?.checked?'Forced retransfer':'';
         $('filter-count-' + kind).textContent = `${shown} of ${total}`;
         $('filter-empty-' + kind).hidden = shown > 0 || total === 0;
     }
     let presetUndo = null, presetChosen = false, presetBaseline = null, activePreset = '';
-    const presetIcons={"everything": "<svg viewBox=\"0 0 36 36\" aria-hidden=\"true\" fill=\"currentColor\"><path d=\"M31.49 8.92206L19.49 2.12991C19.16 1.93985 18.75 1.95986 18.43 2.17993L4.43 11.803C4.16 11.993 4 12.3031 4 12.6232V26.2075C4 26.5676 4.19 26.8978 4.51 27.0778L16.51 33.87C16.66 33.96 16.83 34 17 34C17.2 34 17.4 33.94 17.57 33.8199L31.57 24.1869C31.84 23.9968 32 23.6867 32 23.3666V9.79234C32 9.43222 31.81 9.10212 31.49 8.92206ZM19.05 4.18056L28.78 9.6923L24.1 12.9133L14.37 7.40158L19.05 4.18056ZM16 31.2991L6 25.6374V13.9336L16 19.5954V31.2991ZM16.95 17.8349L7.22 12.3231L12.54 8.66198L22.27 14.1737L16.95 17.8349ZM30 22.8565L18 31.1091V19.5354L30 11.2828V22.8565Z\"/></svg>", "push-git": "<svg viewBox=\"0 0 36 36\" aria-hidden=\"true\" fill=\"currentColor\"><path d=\"M13.86 11.4917C13.58 11.0215 12.97 10.8614 12.49 11.1415L2.49 17.0642C2.19 17.2442 2 17.5744 2 17.9245C2 18.2747 2.18 18.6048 2.48 18.7849L12.48 24.8676C12.64 24.9677 12.82 25.0177 13 25.0177C13.34 25.0177 13.67 24.8476 13.86 24.5375C14.15 24.0673 14 23.447 13.53 23.1669L4.94 17.9345L13.51 12.8523C13.99 12.5722 14.14 11.9619 13.86 11.4817V11.4917ZM33.52 17.2242L23.52 11.1415C23.05 10.8514 22.43 11.0015 22.15 11.4717C21.86 11.9419 22.01 12.5622 22.48 12.8423L31.06 18.0546L22.49 23.1369C22.01 23.417 21.86 24.0273 22.14 24.5075C22.33 24.8276 22.66 24.9977 23 24.9977C23.17 24.9977 23.35 24.9577 23.51 24.8576L33.51 18.935C33.81 18.7549 34 18.4348 34 18.0846C34 17.7345 33.82 17.4043 33.52 17.2242ZM20.22 8.02013C19.68 7.91008 19.15 8.24023 19.03 8.78047L15.03 26.7885C14.91 27.3287 15.25 27.859 15.79 27.979C15.86 27.999 15.94 27.999 16.01 27.999C16.47 27.999 16.88 27.6789 16.99 27.2187L20.98 9.21066C21.1 8.67042 20.76 8.14018 20.22 8.02013Z\"/></svg>", "custom": "<svg viewBox=\"0 0 36 36\" aria-hidden=\"true\" fill=\"currentColor\"><path fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M11.9804 12.37C11.9881 10.5397 10.7556 8.93757 8.98767 8.48V5C8.98767 4.44772 8.54105 4 7.99011 4C7.43917 4 6.99255 4.44772 6.99255 5V8.48C5.19755 8.91093 3.93164 10.5197 3.93164 12.37C3.93164 14.2203 5.19755 15.8291 6.99255 16.26V31C6.99255 31.5523 7.43917 32 7.99011 32C8.54105 32 8.98767 31.5523 8.98767 31V16.26C10.7556 15.8024 11.9881 14.2003 11.9804 12.37ZM28.9389 11.94C30.7069 12.3976 31.9394 13.9997 31.9316 15.83C31.9394 17.6603 30.7069 19.2624 28.9389 19.72V31C28.9389 31.5523 28.4923 32 27.9414 32C27.3904 32 26.9438 31.5523 26.9438 31V19.72C25.1488 19.2891 23.8829 17.6803 23.8829 15.83C23.8829 13.9797 25.1488 12.3709 26.9438 11.94V5C26.9438 4.44772 27.3904 4 27.9414 4C28.4923 4 28.9389 4.44772 28.9389 5V11.94ZM25.9462 15.8301C25.9462 16.9346 26.8395 17.8301 27.9414 17.8301V17.8701C28.4775 17.8702 28.9911 17.654 29.3664 17.2702C29.7417 16.8865 29.9472 16.3674 29.9365 15.8301C29.9365 14.7255 29.0432 13.8301 27.9414 13.8301C26.8395 13.8301 25.9462 14.7255 25.9462 15.8301ZM5.99499 12.3701C5.99499 13.4747 6.88824 14.3701 7.99011 14.3701V14.4001C8.52448 14.4002 9.03654 14.1854 9.41157 13.8038C9.7866 13.4222 9.99325 12.9057 9.98524 12.3701C9.98524 11.2655 9.09199 10.3701 7.99011 10.3701C6.88824 10.3701 5.99499 11.2655 5.99499 12.3701ZM21.956 24.5C21.9638 22.6697 20.7312 21.0676 18.9633 20.61V5C18.9633 4.44772 18.5167 4 17.9658 4C17.4148 4 16.9682 4.44772 16.9682 5V20.61C15.1732 21.0409 13.9073 22.6497 13.9073 24.5C13.9073 26.3503 15.1732 27.9591 16.9682 28.39V31C16.9682 31.5523 17.4148 32 17.9658 32C18.5167 32 18.9633 31.5523 18.9633 31V28.39C20.7312 27.9324 21.9638 26.3303 21.956 24.5ZM15.9706 24.5C15.9706 25.6046 16.8639 26.5 17.9657 26.5V26.53C18.5001 26.5301 19.0122 26.3152 19.3872 25.9336C19.7622 25.5521 19.9689 25.0356 19.9609 24.5C19.9609 23.3954 19.0676 22.5 17.9657 22.5C16.8639 22.5 15.9706 23.3954 15.9706 24.5Z\"/></svg>", "recent": "<svg viewBox=\"0 0 36 36\" aria-hidden=\"true\" fill=\"currentColor\"><path d=\"M3.99805 10.26C6.82862 5.17851 12.1814 2.02037 17.998 2C25.1475 1.99879 31.4301 6.7409 33.3887 13.6169C35.3472 20.4928 32.5064 27.8337 26.4294 31.5999C20.3523 35.3662 12.5142 34.6437 7.22805 29.83C6.96367 29.5888 6.84803 29.225 6.92469 28.8754C7.00135 28.5259 7.25865 28.2438 7.59969 28.1354C7.94072 28.0271 8.31367 28.1088 8.57805 28.35C13.0467 32.4157 19.6193 33.1563 24.8806 30.187C30.142 27.2176 32.9051 21.2082 31.7342 15.2814C30.5634 9.3545 25.7226 4.84725 19.7274 4.10169C13.7322 3.35613 7.93492 6.54045 5.34805 12H10.798C11.3503 12 11.798 12.4477 11.798 13C11.798 13.5523 11.3503 14 10.798 14H1.99805V5.2C1.99805 4.64772 2.44576 4.2 2.99805 4.2C3.55033 4.2 3.99805 4.64772 3.99805 5.2V10.26Z\"/><path d=\"M16.998 10.83C16.998 10.2777 17.4458 9.83 17.998 9.83C18.5503 9.83 18.998 10.2777 18.998 10.83V18.49L23.998 21.88C24.4488 22.1878 24.5696 22.8001 24.2693 23.256C23.9691 23.7118 23.3588 23.8426 22.898 23.55L16.998 19.55V10.83Z\"/></svg>", "database": "<svg viewBox=\"0 0 36 36\" aria-hidden=\"true\" fill=\"currentColor\"><path d=\"M18 2C16.57 2 4 2.11 4 6V30C4 33.89 16.57 34 18 34C19.43 34 32 33.89 32 30V6C32 2.11 19.43 2 18 2ZM30 13.92C29.52 14.68 25.17 16 18 16C13.42 16 10.01 15.46 8 14.88V16.96C11.81 17.96 17.1 18.01 18 18.01C19.07 18.01 26.39 17.95 30 16.28V21.93C29.52 22.69 25.17 24.01 18 24.01C13.42 24.01 10.01 23.47 8 22.89V24.97C11.81 25.97 17.1 26.02 18 26.02C19.07 26.02 26.39 25.96 30 24.29V29.95C29.49 30.71 25.14 32.02 18 32.02C10.86 32.02 6.51 30.71 6 29.95V6H6.05C6.77 5.23 11.07 4 18 4C24.93 4 29.23 5.23 29.95 6C29.23 6.77 24.93 8 18 8C13.43 8 10.01 7.46 8 6.88V8.96C11.81 9.96 17.1 10.01 18 10.01C19.07 10.01 26.39 9.95 30 8.28V13.93V13.92Z\"/></svg>", "database-media": "<svg viewBox=\"0 0 36 36\" aria-hidden=\"true\" fill=\"currentColor\"><path fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M32 4H4C2.89543 4 2 4.89543 2 6V30C2 31.1046 2.89543 32 4 32H32C33.1046 32 34 31.1046 34 30V6C34 4.89543 33.1046 4 32 4ZM8.92 14C10.5769 14 11.92 12.6569 11.92 11C11.92 9.34315 10.5769 8 8.92 8C7.26315 8 5.92 9.34315 5.92 11C5.92 12.6569 7.26315 14 8.92 14ZM22.78 15.37L17.38 20.77L13.38 16.77C12.99 16.3823 12.36 16.3823 11.97 16.77L5.92 22.9V25.73L12.71 18.94L16 22.18L12.25 25.93H15L23.45 17.48L30 24V21.18L24.19 15.37C23.8 14.9823 23.17 14.9823 22.78 15.37ZM10.4053 10.3807C10.1545 9.7832 9.56803 9.39595 8.92 9.4V9.41C8.04414 9.41546 7.33546 10.1241 7.33 11C7.33001 11.648 7.72093 12.2321 8.32004 12.4791C8.91915 12.7262 9.60811 12.5875 10.0649 12.1278C10.5217 11.6681 10.6561 10.9783 10.4053 10.3807ZM4 6V30H32V6H4Z\"/></svg>"};
+    const presetIcons={"everything": "<svg viewBox=\"0 0 36 36\" aria-hidden=\"true\" fill=\"currentColor\"><path d=\"M31.49 8.92206L19.49 2.12991C19.16 1.93985 18.75 1.95986 18.43 2.17993L4.43 11.803C4.16 11.993 4 12.3031 4 12.6232V26.2075C4 26.5676 4.19 26.8978 4.51 27.0778L16.51 33.87C16.66 33.96 16.83 34 17 34C17.2 34 17.4 33.94 17.57 33.8199L31.57 24.1869C31.84 23.9968 32 23.6867 32 23.3666V9.79234C32 9.43222 31.81 9.10212 31.49 8.92206ZM19.05 4.18056L28.78 9.6923L24.1 12.9133L14.37 7.40158L19.05 4.18056ZM16 31.2991L6 25.6374V13.9336L16 19.5954V31.2991ZM16.95 17.8349L7.22 12.3231L12.54 8.66198L22.27 14.1737L16.95 17.8349ZM30 22.8565L18 31.1091V19.5354L30 11.2828V22.8565Z\"/></svg>", "push-git": "<svg viewBox=\"0 0 36 36\" aria-hidden=\"true\" fill=\"currentColor\"><path d=\"M13.86 11.4917C13.58 11.0215 12.97 10.8614 12.49 11.1415L2.49 17.0642C2.19 17.2442 2 17.5744 2 17.9245C2 18.2747 2.18 18.6048 2.48 18.7849L12.48 24.8676C12.64 24.9677 12.82 25.0177 13 25.0177C13.34 25.0177 13.67 24.8476 13.86 24.5375C14.15 24.0673 14 23.447 13.53 23.1669L4.94 17.9345L13.51 12.8523C13.99 12.5722 14.14 11.9619 13.86 11.4817V11.4917ZM33.52 17.2242L23.52 11.1415C23.05 10.8514 22.43 11.0015 22.15 11.4717C21.86 11.9419 22.01 12.5622 22.48 12.8423L31.06 18.0546L22.49 23.1369C22.01 23.417 21.86 24.0273 22.14 24.5075C22.33 24.8276 22.66 24.9977 23 24.9977C23.17 24.9977 23.35 24.9577 23.51 24.8576L33.51 18.935C33.81 18.7549 34 18.4348 34 18.0846C34 17.7345 33.82 17.4043 33.52 17.2242ZM20.22 8.02013C19.68 7.91008 19.15 8.24023 19.03 8.78047L15.03 26.7885C14.91 27.3287 15.25 27.859 15.79 27.979C15.86 27.999 15.94 27.999 16.01 27.999C16.47 27.999 16.88 27.6789 16.99 27.2187L20.98 9.21066C21.1 8.67042 20.76 8.14018 20.22 8.02013Z\"/></svg>", "custom": "<svg viewBox=\"0 0 36 36\" aria-hidden=\"true\" fill=\"currentColor\"><path fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M11.9804 12.37C11.9881 10.5397 10.7556 8.93757 8.98767 8.48V5C8.98767 4.44772 8.54105 4 7.99011 4C7.43917 4 6.99255 4.44772 6.99255 5V8.48C5.19755 8.91093 3.93164 10.5197 3.93164 12.37C3.93164 14.2203 5.19755 15.8291 6.99255 16.26V31C6.99255 31.5523 7.43917 32 7.99011 32C8.54105 32 8.98767 31.5523 8.98767 31V16.26C10.7556 15.8024 11.9881 14.2003 11.9804 12.37ZM28.9389 11.94C30.7069 12.3976 31.9394 13.9997 31.9316 15.83C31.9394 17.6603 30.7069 19.2624 28.9389 19.72V31C28.9389 31.5523 28.4923 32 27.9414 32C27.3904 32 26.9438 31.5523 26.9438 31V19.72C25.1488 19.2891 23.8829 17.6803 23.8829 15.83C23.8829 13.9797 25.1488 12.3709 26.9438 11.94V5C26.9438 4.44772 27.3904 4 27.9414 4C28.4923 4 28.9389 4.44772 28.9389 5V11.94ZM25.9462 15.8301C25.9462 16.9346 26.8395 17.8301 27.9414 17.8301V17.8701C28.4775 17.8702 28.9911 17.654 29.3664 17.2702C29.7417 16.8865 29.9472 16.3674 29.9365 15.8301C29.9365 14.7255 29.0432 13.8301 27.9414 13.8301C26.8395 13.8301 25.9462 14.7255 25.9462 15.8301ZM5.99499 12.3701C5.99499 13.4747 6.88824 14.3701 7.99011 14.3701V14.4001C8.52448 14.4002 9.03654 14.1854 9.41157 13.8038C9.7866 13.4222 9.99325 12.9057 9.98524 12.3701C9.98524 11.2655 9.09199 10.3701 7.99011 10.3701C6.88824 10.3701 5.99499 11.2655 5.99499 12.3701ZM21.956 24.5C21.9638 22.6697 20.7312 21.0676 18.9633 20.61V5C18.9633 4.44772 18.5167 4 17.9658 4C17.4148 4 16.9682 4.44772 16.9682 5V20.61C15.1732 21.0409 13.9073 22.6497 13.9073 24.5C13.9073 26.3503 15.1732 27.9591 16.9682 28.39V31C16.9682 31.5523 17.4148 32 17.9658 32C18.5167 32 18.9633 31.5523 18.9633 31V28.39C20.7312 27.9324 21.9638 26.3303 21.956 24.5ZM15.9706 24.5C15.9706 25.6046 16.8639 26.5 17.9657 26.5V26.53C18.5001 26.5301 19.0122 26.3152 19.3872 25.9336C19.7622 25.5521 19.9689 25.0356 19.9609 24.5C19.9609 23.3954 19.0676 22.5 17.9657 22.5C16.8639 22.5 15.9706 23.3954 15.9706 24.5Z\"/></svg>", "database": "<svg viewBox=\"0 0 36 36\" aria-hidden=\"true\" fill=\"currentColor\"><path d=\"M18 2C16.57 2 4 2.11 4 6V30C4 33.89 16.57 34 18 34C19.43 34 32 33.89 32 30V6C32 2.11 19.43 2 18 2ZM30 13.92C29.52 14.68 25.17 16 18 16C13.42 16 10.01 15.46 8 14.88V16.96C11.81 17.96 17.1 18.01 18 18.01C19.07 18.01 26.39 17.95 30 16.28V21.93C29.52 22.69 25.17 24.01 18 24.01C13.42 24.01 10.01 23.47 8 22.89V24.97C11.81 25.97 17.1 26.02 18 26.02C19.07 26.02 26.39 25.96 30 24.29V29.95C29.49 30.71 25.14 32.02 18 32.02C10.86 32.02 6.51 30.71 6 29.95V6H6.05C6.77 5.23 11.07 4 18 4C24.93 4 29.23 5.23 29.95 6C29.23 6.77 24.93 8 18 8C13.43 8 10.01 7.46 8 6.88V8.96C11.81 9.96 17.1 10.01 18 10.01C19.07 10.01 26.39 9.95 30 8.28V13.93V13.92Z\"/></svg>", "database-media": "<svg viewBox=\"0 0 36 36\" aria-hidden=\"true\" fill=\"currentColor\"><path fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M32 4H4C2.89543 4 2 4.89543 2 6V30C2 31.1046 2.89543 32 4 32H32C33.1046 32 34 31.1046 34 30V6C34 4.89543 33.1046 4 32 4ZM8.92 14C10.5769 14 11.92 12.6569 11.92 11C11.92 9.34315 10.5769 8 8.92 8C7.26315 8 5.92 9.34315 5.92 11C5.92 12.6569 7.26315 14 8.92 14ZM22.78 15.37L17.38 20.77L13.38 16.77C12.99 16.3823 12.36 16.3823 11.97 16.77L5.92 22.9V25.73L12.71 18.94L16 22.18L12.25 25.93H15L23.45 17.48L30 24V21.18L24.19 15.37C23.8 14.9823 23.17 14.9823 22.78 15.37ZM10.4053 10.3807C10.1545 9.7832 9.56803 9.39595 8.92 9.4V9.41C8.04414 9.41546 7.33546 10.1241 7.33 11C7.33001 11.648 7.72093 12.2321 8.32004 12.4791C8.91915 12.7262 9.60811 12.5875 10.0649 12.1278C10.5217 11.6681 10.6561 10.9783 10.4053 10.3807ZM4 6V30H32V6H4Z\"/></svg>"};
     function renderPresetChoices() {
-        const choices=direction()==='push'?[['everything','Everything','All content'],['push-git','Version-controlled files','Tracked files'],['custom','Custom','Choose your own'],['recent','Most recent','Last push for these sites']]:[['everything','Everything','All content'],['database','Database only','Content and settings'],['database-media','Database + media','Content and uploads'],['recent','Most recent','Last pull for these sites']];
+        const choices=direction()==='push'?[['everything','Everything','All content'],['push-git','Version-controlled files','Tracked files'],['custom','Custom','Choose your own']]:[['everything','Everything','All content'],['database','Database only','Content and settings'],['database-media','Database + media','Content and uploads']];
         $('preset-choices').innerHTML=choices.map(([id,label,hint])=>`<button type="button" class="csm-preset-choice" data-preset-choice="${id}" ${busy || session || !presetsAvailable() || !connectionState.selected?'disabled':''}><span class="csm-preset-icon">${presetIcons[id]}</span><span><strong>${label}</strong><small>${hint}</small></span></button>`).join('');
     }
     async function applyPreset(name, recentProfile=null) {
@@ -523,13 +546,16 @@
                 selection.enabled_components=enabled;
             }
             if(request!==presetRequest || site!==$('remote-site').value || flow!==direction())return;
-            restoreSelection(selection);presetUndo=previous;
+            restoreSelection(selection);
+            document.querySelectorAll('input[data-kind]').forEach(input => { if (input.dataset.downgrade === 'true' || input.dataset.versionMatch === 'true') input.checked = false; });
+            presetUndo=previous;
             presetChosen=true;activePreset=name;presetBaseline=JSON.stringify({...currentSelection(),expanded_components:undefined});
             document.querySelectorAll('[data-preset-choice]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.presetChoice===name)));
             $('preset-status').textContent='Preset applied. Selections remain editable.';feedback('');
         } catch(error) {
             if(request===presetRequest && site===$('remote-site').value && flow===direction())throw error;
         } finally {if(request===presetRequest){presetLoading=false;updateSelection();startComparisons();}}
+        if(request===presetRequest && presetChosen)$('disclose-tables').focus();
     }
     function renderComponentSizes() {
         const src=sites?source():null, estimate=src?.estimates;
@@ -652,6 +678,7 @@
         const s=profile.selection || {}, parts=[];
         for(const [kind,label] of [['tables','table'],['plugins','plugin'],['themes','theme']]) {
             const count=(s[kind] || []).length;if(count)parts.push(`${count} ${label}${count===1?'':'s'}`);
+            else if((s.enabled_components || []).includes(kind))parts.push(`${{tables:'Database',plugins:'Plugins',themes:'Themes'}[kind]} enabled (0 selected)`);
         }
         if(['all','compare'].includes(s.media))parts.push(s.media_force?'All media · forced':'All media · unchanged files skipped');
         else if(s.media==='uploaded')parts.push(`Media uploaded ${s.media_after || 'any date'} → ${s.media_before || 'now'}`);
@@ -659,42 +686,52 @@
         else if(s.media && s.media!=='none')parts.push('Media · saved date filter');
         return parts;
     }
+    function recentDirection(direction) {
+        const push=direction==='push';
+        return `<svg class="csm-recent-direction" data-direction="${push?'push':'pull'}" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${push?'M4 12h16m-6-6 6 6-6 6':'M20 12H4m6-6-6 6 6 6'}"/></svg>`;
+    }
     function renderRecentMigrations() {
         const profiles=[...connectionState.recents].sort((a,b)=>b.started_at-a.started_at).slice(0,3);
-        $('recent-wrap').hidden=!profiles.length;
+        syncRecentVisibility();
         const card=profile=>{
             const done=profile.status==='applied', result=profile.result, s=profile.selection || {};
             const status={applied:'Completed',staged:'Staged',staging:session?.id===profile.id?'In progress':'Incomplete',applying:'In progress',backup_copy:'In progress',restored:'Rolled back',cancelled:'Cancelled',failed:'Failed',restoring:'Restoring'}[profile.status] || profile.status;
             const tone=done?'success':profile.status==='failed'?'danger':['applying','backup_copy','restoring'].includes(profile.status) || (profile.status==='staging' && session?.id===profile.id)?'progress':['staged','staging'].includes(profile.status)?'warning':'neutral';
             const route=`${profile.direction==='push'?'Push to':'Pull from'} ${profile.remote_name || profile.remote_url}`;
             const date=transferDate(done && profile.completed_at || profile.started_at);
-            return `<article class="csm-recent-migration" data-recent-id="${esc(profile.id)}" data-tone="${tone}"><button type="button" class="csm-recent-card" data-view-recent="${esc(profile.id)}" aria-haspopup="dialog"><strong>${esc(route)}</strong><span class="csm-recent-outcome">${esc(status)}</span><time>${esc(date)}</time><span class="screen-reader-text">View transfer details</span></button></article>`;
+            return `<article class="csm-recent-migration" data-recent-id="${esc(profile.id)}" data-tone="${tone}"><button type="button" class="csm-recent-card" data-view-recent="${esc(profile.id)}" aria-haspopup="dialog"><strong>${recentDirection(profile.direction)}${esc(route)}</strong><span class="csm-recent-outcome">${esc(status)}</span><time>${esc(date)}</time><span class="screen-reader-text">View transfer details</span></button></article>`;
         };
         $('recent-list').innerHTML=profiles.map(card).join('');
     }
     function recentDetails(profile) {
         const s=profile.selection || {}, result=profile.result || {}, actual=result.transferred;
         const names=kind=>new Map((profile.scope?.[kind] || []).map(item=>[item.id,item.name+(item.version?' '+item.version:'')]));
-        const list=(title,items,open=false)=>items.length?`<details class="csm-history-group" ${open?'open':''}><summary>${esc(title)} <span>${items.length}</span></summary><ul>${items.map(item=>`<li>${item}</li>`).join('')}</ul></details>`:'';
+        const list=(title,items)=>items.length?`<details class="csm-history-group"><summary>${esc(title)} <span>${items.length}</span></summary><ul>${items.map(item=>`<li>${item}</li>`).join('')}</ul></details>`:'';
         const selected=['tables','plugins','themes'].map(kind=>{
-            const labels=names(kind);
-            return list({tables:'Database tables',plugins:'Plugins',themes:'Themes'}[kind],(s[kind] || []).map(id=>esc(labels.get(id) || id)));
-        }).join('');
+            const labels=names(kind), title={tables:'Database tables',plugins:'Plugins',themes:'Themes'}[kind];
+            if(!(s[kind] || []).length && (s.enabled_components || []).includes(kind))return `<div class="csm-history-group csm-history-empty"><strong>${title}</strong><small>Enabled · no ${kind==='tables'?'tables':'individual '+kind} selected</small></div>`;
+            return list(title,(s[kind] || []).map(id=>esc(labels.get(id) || id)));
+        }).join('')+(['plugins','themes'].some(kind=>(s.enabled_components || []).includes(kind) && !(s[kind] || []).length)?'<p>Matching versions and downgrades are not selected by default.</p>':'');
         let transferred='';
         if(profile.status==='applied') {
-            transferred=`<p class="csm-history-totals">${Number(result.tables || 0)} tables transferred · ${Number(result.files || 0)} files copied${result.unchanged_files?` · ${Number(result.unchanged_files)} unchanged files skipped`:''}</p>`;
+            const fileCounts=actual?[...Object.values(actual.plugins || {}),...Object.values(actual.themes || {}),actual.media || {}]:null;
+            const copied=fileCounts?fileCounts.reduce((n,item)=>n+Number(item.copied || 0),0):Number(result.files || 0);
+            const unchanged=fileCounts?fileCounts.reduce((n,item)=>n+Number(item.unchanged || 0),0):Number(result.unchanged_files || 0);
+            transferred=`<dl class="csm-history-totals"><div><dt>Files copied</dt><dd>${copied.toLocaleString()}</dd></div><div><dt>Unchanged files skipped</dt><dd>${unchanged.toLocaleString()}</dd></div><div><dt>Tables replaced</dt><dd>${Number(result.tables || 0).toLocaleString()}</dd></div></dl>`;
             if(actual) {
                 transferred+=list('Database tables transferred',(actual.tables || []).map(esc));
                 for(const kind of ['plugins','themes']) {
                     const labels=names(kind);
-                    transferred+=list(kind==='plugins'?'Plugins transferred':'Themes transferred',Object.entries(actual[kind] || {}).map(([id,counts])=>`${esc(labels.get(id) || id)}<small>${Number(counts.copied)} files copied${counts.unchanged?` · ${Number(counts.unchanged)} unchanged`:''}</small>`),true);
+                    const entries=Object.entries(actual[kind] || {});
+                    transferred+=list(kind==='plugins'?'Plugins with copied files':'Themes with copied files',entries.filter(([,counts])=>Number(counts.copied)>0).map(([id,counts])=>`${esc(labels.get(id) || id)}<small>${Number(counts.copied).toLocaleString()} files copied${counts.unchanged?` · ${Number(counts.unchanged).toLocaleString()} unchanged files skipped`:''}</small>`));
+                    transferred+=list(kind==='plugins'?'Plugins with no copied files':'Themes with no copied files',entries.filter(([,counts])=>!Number(counts.copied) && Number(counts.unchanged)>0).map(([id,counts])=>`${esc(labels.get(id) || id)}<small>${Number(counts.unchanged).toLocaleString()} files skipped · no files copied</small>`));
                 }
                 const media=actual.media || {};
-                if(media.copied || media.unchanged)transferred+=`<p>Media: ${Number(media.copied || 0)} files copied · ${Number(media.unchanged || 0)} unchanged</p>`;
+                if(media.copied || media.unchanged)transferred+=`<p>Media: ${Number(media.copied || 0)} files copied · ${Number(media.unchanged || 0)} unchanged files skipped</p>`;
             } else transferred+='<p>Item names were not retained for this older transfer. Only the totals above are confirmed.</p>';
         } else transferred='<p>No completed transfer was confirmed. Staged file counts do not mean the files were applied.</p>';
         const route=`${profile.direction==='push'?'Push to':'Pull from'} ${profile.remote_name || profile.remote_url}`;
-        return `<p class="csm-recent-detail-route"><strong>${esc(route)}</strong><br>${esc(transferDate(profile.completed_at || profile.started_at))}</p>${profile.error?`<p class="csm-history-error">${esc(profile.error)}</p>`:''}<section class="csm-history-section"><h3>Selected for transfer</h3><p>${recentScope(profile).map(esc).join(' · ') || 'No components selected'}</p>${selected}${s.media && s.media!=='none'?`<p>Media: ${esc(recentScope(profile).at(-1))}</p>`:''}</section><section class="csm-history-section"><h3>Actually ${profile.direction==='push'?'pushed':'pulled'}</h3>${transferred}</section><div class="csm-recent-actions"><button type="button" class="button" data-reuse-recent="${esc(profile.id)}" ${busy || session || !connectionState.connections.some(site=>site.id===profile.remote_id)?'disabled':''}>Use these settings</button></div>`;
+        return `<p class="csm-recent-detail-route"><strong>${recentDirection(profile.direction)}${esc(route)}</strong><time>${esc(transferDate(profile.completed_at || profile.started_at))}</time></p>${profile.error?`<p class="csm-history-error">${esc(profile.error)}</p>`:''}<section class="csm-history-section"><h3>Actually ${profile.direction==='push'?'pushed':'pulled'}</h3>${transferred}</section><section class="csm-history-section"><h3>Selected for transfer</h3><p>${recentScope(profile).map(esc).join(' · ') || 'No components selected'}</p>${selected}${s.media && s.media!=='none'?`<p>Media: ${esc(recentScope(profile).at(-1))}</p>`:''}</section><div class="csm-recent-actions"><button type="button" class="button" data-reuse-recent="${esc(profile.id)}" ${busy || session || !connectionState.connections.some(site=>site.id===profile.remote_id)?'disabled':''}>Use these settings</button></div>`;
     }
     async function reuseRecent(id) {
         if(busy || session)return;
@@ -703,13 +740,13 @@
         if(profile.remote_id!==connectionState.selected)await selectSite(profile.remote_id);
         if(direction()!==profile.direction){$('direction').value=profile.direction;$('direction').dispatchEvent(new Event('change'));}
         await applyPreset('recent',profile);
-        $('preset-choices').scrollIntoView({block:'nearest'});
-        document.querySelector('[data-preset-choice="recent"]')?.focus({preventScroll:true});
+        $('selection-workspace').scrollIntoView({block:'nearest'});
     }
     function renderSectionLoading() {
         const loading=inventoryLoading || !!inventoryError;
-        $('inventory-status').hidden=!loading;
-        $('inventory-status').textContent=inventoryError?`Could not load site details: ${inventoryError}`:inventoryLoading?'Checking the connection and Trickle versions…':'';
+        $('inventory-loader').hidden=!inventoryLoading;
+        $('inventory-status').hidden=!inventoryError;
+        $('inventory-status').textContent=inventoryError?`Could not load site details: ${inventoryError}`:'';
         for(const kind of componentKinds) {
             const panel=document.querySelector(`[data-component-panel="${kind}"]`), placeholder=document.querySelector(`[data-loading-section="${kind}"]`);
             panel.toggleAttribute('data-loading',loading);panel.setAttribute('aria-busy',String(inventoryLoading));
@@ -719,8 +756,7 @@
         }
     }
     function comparisonRelevant(kind) {
-        if(!presetChosen)return kind!=='media';
-        return $('enable-'+kind).checked && (kind==='media'?$('media-mode').value==='all' && !$('media-force').checked:!$(kind+'-force').checked);
+        return kind==='media' && presetChosen && $('enable-media').checked && $('media-mode').value==='all' && !$('media-force').checked;
     }
     function invalidateComparisons() {
         comparisonGeneration++;comparisonState?.controller?.abort();
@@ -741,15 +777,10 @@
         comparisonPromise=comparisonPromise.catch(()=>{}).then(async()=>{
             while(current()) {
                 let task=null;
-                for(const kind of ['plugins','themes']) {
-                    if(!comparisonRelevant(kind))continue;
-                    const item=src[kind].find(item=>!item.protected && !item.follow_symlinks && dst[kind].some(target=>target.id===item.id) && !item.metadata_signature && !state.done.has(kind+'/'+item.id) && !state.failed.has(kind+'/'+item.id));
-                    if(item){task={kind,item,key:kind+'/'+item.id};break;}
-                }
                 if(!task && comparisonRelevant('media') && !state.done.has('media') && !state.failed.has('media') && src.media_compare && dst.media_compare)task={kind:'media',key:'media'};
                 if(!task)break;
-                const status=task.kind==='media'?$('media-comparison-status'):$('hash-status-'+task.kind);
-                status.textContent=task.kind==='media'?'Comparing media metadata in the background…':`Comparing ${task.item.name || task.item.id}…`;
+                const status=$('media-comparison-status');
+                status.textContent='Comparing media metadata in the background…';
                 try {
                     let result;
                     do {
@@ -763,20 +794,13 @@
                         });
                         if(!current() || !comparisonRelevant(task.kind)) { state.controller=null;break; }
                         state.nextRequestAt=Date.now()+1000;
-                        result=await api(task.kind==='media'?'warm_media':'compare_component',{site:state.site,direction:state.direction,comparison:state.id,...(task.item?{kind:task.kind,component:task.item.id}:{})},null,state.controller);
+                        result=await api('warm_media',{site:state.site,direction:state.direction,comparison:state.id},null,state.controller);
                         state.controller=null;
                     } while(result.continue);
                     if(!current())break;
                     if(!result || result.continue)continue;
                     state.done.add(task.key);
-                    if(task.item) {
-                        task.item.metadata_signature=result.source;
-                        const target=dst[task.kind].find(item=>item.id===task.item.id);if(target)target.metadata_signature=result.destination;
-                        const selected=new Set([...document.querySelectorAll(`input[data-kind="${task.kind}"]:checked`)].map(e=>e.value));
-                        components(task.kind);document.querySelectorAll(`input[data-kind="${task.kind}"]`).forEach(input=>input.checked=input.dataset.protected!=='true' && selected.has(input.value));
-                        status.textContent='File sizes and modification times compared. Changes are checked again before transferring.';
-                        lockSelection();updateSelection();
-                    } else status.textContent=`${Number(result.stats?.files_selected || 0).toLocaleString()} media files new or different. Checked again before transfer.`;
+                    status.textContent=`${Number(result.stats?.files_selected || 0).toLocaleString()} media files new or different. Checked again before transfer.`;
                 } catch(error) {
                     if(!current())break;
                     if(error.retryAfter>0) {
@@ -840,7 +864,6 @@
         return selection;
     }
     function restoreSelection(selection, strict = true) {
-        presetChosen=true;
         if (!session && sites) for (const kind of ['plugins','themes']) {
             let changed=false;
             for (const item of source()[kind]) { if (item.follow_symlinks || item.include_git) { delete item.follow_symlinks; delete item.include_git; changed=true; } }
@@ -854,12 +877,13 @@
             }
             if (missing.length) throw new Error(`Cannot reuse these settings: ${missing.slice(0, 5).join(', ')} are absent from the current source inventory. Make a new selection instead.`);
         }
+        presetChosen=true;
         document.querySelectorAll('input[data-kind]').forEach(input => { input.checked = input.dataset.protected !== 'true' && (selection[input.dataset.kind] || []).map(String).includes(input.value); });
         for (const kind of componentKinds) {
             const hasItems = kind === 'media' ? selection.media !== 'none' : (selection[kind] || []).length > 0;
             setComponent(kind, hasItems || (selection.enabled_components || []).includes(kind));
-            if (Array.isArray(selection.expanded_components)) setPanelOpen(kind, $('enable-' + kind).checked && selection.expanded_components.includes(kind));
         }
+        if (Array.isArray(selection.expanded_components)) for (const kind of componentKinds) setPanelOpen(kind, $('enable-' + kind).checked && selection.expanded_components.includes(kind));
         showComponent(componentKinds.find(kind => !$(kind + '-body').hidden) || 'tables');
         for (const kind of ['plugins','themes']) if ($(kind + '-force')) $(kind + '-force').checked = !!(selection[kind + '_force'] ?? selection.file_force);
         $('transport').value = selection.transport || 'stream'; $('ignore-active-plugins').checked = selection.sync_active_plugins === false;
@@ -928,7 +952,7 @@
         updateSelection();
     }
     function render() {
-        presetUndo=null;presetBaseline=null;activePreset='';presetChosen=!!session;renderPresetChoices();$('preset').value = ''; $('preset-status').textContent = 'Choose a starting scope above. Switch presets here at any time.';
+        presetUndo=null;presetBaseline=null;activePreset='';presetChosen=!!session;renderPresetChoices();$('preset').value = ''; $('preset-status').textContent = 'Choose a preset to preselect your transfer.';
         resetComponents(); $('media-mode').value = 'none'; $('media-force').checked = false;
         if (session) $('direction').value = session.direction;
         labelRoute();
@@ -1299,31 +1323,13 @@
         await load(true); feedback('Remote Trickle updated. Versions match; choose what to transfer.');
     }));
     $('collapse-all').addEventListener('click',()=>{for(const kind of componentKinds)setPanelOpen(kind,false);});
-    $('preset-undo').addEventListener('click',()=>{if(!presetUndo || busy || session)return;const saved=presetUndo;restoreSelection(saved);for(const kind of componentKinds){setComponent(kind,saved.enabled_components.includes(kind));setPanelOpen(kind,saved.expanded_components.includes(kind));}presetChosen=saved._ui.chosen;presetBaseline=saved._ui.baseline;activePreset=saved._ui.active;presetUndo=null;document.querySelectorAll('[data-preset-choice]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.presetChoice===activePreset)));$('preset-status').textContent='Previous selections restored.';updateSelection();});
+    $('preset-undo').addEventListener('click',()=>{if(!presetUndo || busy || session)return;const saved=presetUndo;restoreSelection(saved);for(const kind of componentKinds)setComponent(kind,saved.enabled_components.includes(kind));for(const kind of componentKinds)setPanelOpen(kind,saved.expanded_components.includes(kind));presetChosen=saved._ui.chosen;presetBaseline=saved._ui.baseline;activePreset=saved._ui.active;presetUndo=null;document.querySelectorAll('[data-preset-choice]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.presetChoice===activePreset)));$('preset-status').textContent='Previous selections restored.';updateSelection();});
     $('preset-choices').addEventListener('click',event=>{const button=event.target.closest('[data-preset-choice]');if(button)applyPreset(button.dataset.presetChoice).catch(fail);});
     $('table-order').addEventListener('change',()=>{tableSort.key=$('table-order').value;tableSort.descending=tableSort.key!=='name';renderTables();updateSelection();});
     document.querySelectorAll('[data-media-mode]').forEach(input=>input.addEventListener('change',()=>{if(input.checked){$('media-mode').value=input.dataset.mediaMode;$('media-mode').dispatchEvent(new Event('change'));}}));
     for(const kind of ['plugins','themes']) {
         $('show-matching-'+kind).addEventListener('change',()=>filterComponents(kind));
     }
-    $('workspace').addEventListener('click',event=>{
-        const button=event.target.closest('[data-verify-matching]');if(!button)return;
-        run(async()=>{
-            await pauseComparisons();
-            if(!sites.local.metadata_compare || !sites.remote.metadata_compare)throw new Error('Update Trickle on both sites before comparing file metadata.');
-            const kind=button.dataset.verifyMatching, dst=new Map(destination()[kind].map(item=>[item.id,item]));
-            const checked=new Set([...document.querySelectorAll(`input[data-kind="${kind}"]:checked`)].map(e=>e.value));
-            for(const item of source()[kind]) {
-                const target=dst.get(item.id);if(item.protected || !target)continue;
-                $('hash-status-'+kind).textContent='Verifying '+item.name+'…';
-                const comparison=crypto.randomUUID().replaceAll('-','');let result;
-                do { result=await api('compare_component',{site:$('remote-site').value,direction:direction(),kind,component:item.id,comparison}); } while(result.continue);
-                item.metadata_signature=result.source;target.metadata_signature=result.destination;
-            }
-            components(kind);document.querySelectorAll(`input[data-kind="${kind}"]`).forEach(e=>e.checked=e.dataset.protected!=='true' && checked.has(e.value));
-            $('hash-status-'+kind).textContent='Matching files have equal sizes and modification times.';updateSelection();
-        });
-    });
     $('preset').addEventListener('change', () => applyPreset($('preset').value).catch(fail));
     document.querySelectorAll('[data-search-kind]').forEach(input => input.addEventListener('input', () => filterComponents(input.dataset.searchKind)));
     document.querySelectorAll('[data-filter-kind]').forEach(input => input.addEventListener('change', () => filterComponents(input.dataset.filterKind)));
@@ -1400,7 +1406,7 @@
         const id = event.target.value, theme = source().themes.find(item => item.id === id);
         if (theme?.parent && event.target.checked) {
             const parent = [...document.querySelectorAll('input[data-kind="themes"]')].find(input => input.value === theme.parent);
-            if (parent && parent.dataset.protected!=='true') parent.checked = true;
+            if (parent && parent.dataset.protected!=='true' && parent.dataset.downgrade!=='true' && parent.dataset.versionMatch!=='true') parent.checked = true;
         }
     });
     $('workspace').addEventListener('click', event => {
@@ -1447,7 +1453,7 @@
             $('recent').value = '';
         }
         if (checkbox.matches('.csm-select-all')) {
-            document.querySelectorAll(`input[data-kind="${checkbox.dataset.selectKind}"]:not(:disabled)`).forEach(input => { input.checked = checkbox.checked; });
+            document.querySelectorAll(`input[data-kind="${checkbox.dataset.selectKind}"]:not(:disabled)`).forEach(input => { input.checked = checkbox.checked && ((input.dataset.downgrade !== 'true' && input.dataset.versionMatch !== 'true') || input.checked); });
         }
         updateSelection();startComparisons();
     });
@@ -1516,7 +1522,13 @@
                 const dest = destination().url;
                 let git_confirmed = [];
                 if (selection.plugins.length || selection.themes.length || selection.media !== 'none') {
-                    const review = await api('review', {site:$('remote-site').value, direction:direction(), selection});
+                    const review = await api('review', {site:$('remote-site').value, direction:direction(), selection, measure_images:selection.media !== 'none'});
+                    if (selection.media !== 'none') {
+                        if (!Number.isSafeInteger(review.image_bytes) || review.image_bytes < 0) throw new Error('Unable to verify the selected image size. Reload site details and try again.');
+                        if (review.image_bytes > 100000000 && !confirm('The selected images, including generated image sizes, exceed 100 MB. Matching files may still be skipped during transfer. Continue?')) {
+                            transferView = false; message('Transfer not started.'); updateSetup(); return;
+                        }
+                    }
                     if (review.git_folders.length) {
                         git_confirmed = await reviewGitFolders(review.git_folders);
                         if (git_confirmed === null) { transferView = false; updateSetup(); return; }

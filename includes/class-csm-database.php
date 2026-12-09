@@ -59,9 +59,10 @@ final class CSM_Database {
 	 * @param array|null $last Last exported key values, or null before the first page.
 	 * @param int        $offset Zero-based byte, row or preview offset for this operation.
 	 * @param array      $columns Exported column metadata used for paging or ordering.
+	 * @param int        $limit Maximum rows to read in this page.
 	 * @throws RuntimeException If the operation fails validation or cannot complete safely.
 	 */
-	public static function page_sql( array $keys, ?array $last, int $offset, array $columns ): string {
+	public static function page_sql( array $keys, ?array $last, int $offset, array $columns, int $limit = 250 ): string {
 		global $wpdb;
 		$where = '';
 		if ( $keys && null !== $last ) {
@@ -75,10 +76,11 @@ final class CSM_Database {
 				}
 				$clauses[] = '(' . implode( ' AND ', $terms ) . ')';
 			}
-			$where = ' WHERE ' . implode( ' OR ', $clauses );
+			$where = ' WHERE (' . implode( ' OR ', $clauses ) . ')';
 		}
 		$order = $keys ? ' ORDER BY ' . implode( ',', array_map( array( CSM_Support::class, 'ident' ), $keys ) ) : self::keyless_order( $columns );
-		return $where . $order . ( $keys ? ' LIMIT 250' : ' LIMIT ' . $offset . ',250' );
+		$limit = max( 1, min( 250, $limit ) );
+		return $where . $order . ( $keys ? ' LIMIT ' . $limit : ' LIMIT ' . $offset . ',' . $limit );
 	}
 
 	/**
@@ -303,11 +305,12 @@ final class CSM_Database {
 				self::identity()
 			)
 		);
-		$engines = array_column( self::inventory(), 'engine', 'id' );
-		$locked  = array_values( array_filter( $tables, static fn( $table ) => strtoupper( $engines[ $table ] ) !== 'INNODB' ) );
-		$reader  = $locked ? new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST ) : $wpdb;
-		$hash    = $chain ? '' : hash_init( 'sha256' );
-		$rows    = 0;
+		$inventory = array_column( self::inventory(), null, 'id' );
+		$engines   = array_column( $inventory, 'engine', 'id' );
+		$locked    = array_values( array_filter( $tables, static fn( $table ) => strtoupper( $engines[ $table ] ) !== 'INNODB' ) );
+		$reader    = $locked ? new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST ) : $wpdb;
+		$hash      = $chain ? '' : hash_init( 'sha256' );
+		$rows      = 0;
 		try {
 			if ( $locked ) {
 				// Lock only nontransactional tables; InnoDB writes continue during its snapshot.
@@ -363,17 +366,31 @@ final class CSM_Database {
 				$keys   = self::primary_keys( $table, $table_reader );
 				$last   = null;
 				$offset = 0;
+				// Aim for 1 MiB per query using recorded average row size; large outliers can still need smaller pages.
+				$average = max( 1, $inventory[ $table ]['bytes'] / max( 1, $inventory[ $table ]['rows'] ) );
+				$limit   = max( 1, min( $table === $wpdb->options ? 25 : 250, (int) floor( 1048576 / $average ) ) );
+				// Migration checkpoints and WP Migrate recent history belong to their source site.
+				$exclude = $table === $wpdb->options ? $wpdb->prepare( 'BINARY `option_name` NOT LIKE %s AND BINARY `option_name` NOT LIKE %s AND BINARY `option_name` <> %s', $wpdb->esc_like( '_csm_' ) . '%', $wpdb->esc_like( 'wpmdb_state_' ) . '%', 'wpmdb_recent_migrations' ) : '';
 				do {
-					$batch = self::rows( 'SELECT ' . implode( ',', array_map( array( CSM_Support::class, 'ident' ), $names ) ) . ' FROM ' . $quoted . self::page_sql( $keys, $last, $offset, $names ), ARRAY_A, $table_reader );
+					CSM_Support::check_source_budget();
+					$page = self::page_sql( $keys, $last, $offset, $names, $limit );
+					if ( '' !== $exclude ) {
+						$page = str_starts_with( $page, ' WHERE ' ) ? ' WHERE ' . $exclude . ' AND ' . substr( $page, 7 ) : ' WHERE ' . $exclude . $page;
+					}
+					try {
+						$batch = self::rows( 'SELECT ' . implode( ',', array_map( array( CSM_Support::class, 'ident' ), $names ) ) . ' FROM ' . $quoted . $page, ARRAY_A, $table_reader );
+					} catch ( RuntimeException $e ) {
+						if ( $limit <= 1 || ! str_contains( $table_reader->last_error, 'max_statement_time exceeded' ) ) {
+							throw $e; }
+						$limit = max( 1, intdiv( $limit, 2 ) );
+						continue;
+					}
 					// phpcs:ignore WordPress.DB.RestrictedFunctions.mysql_mysqli_thread_id -- Detect a reconnected MySQL session before continuing a supposedly consistent snapshot.
 					if ( mysqli_thread_id( $table_reader->dbh ) !== ( $table_reader === $wpdb ? $transaction_connection : $locked_connection ) ) {
 						throw new RuntimeException( 'Source database reconnected during snapshot. Prepare again.' ); }
 					foreach ( $batch as $row ) {
 						CSM_Support::check_source_budget();
-						$last = $row;
-						// Migration job checkpoints belong to their source site, not the copied options.
-						if ( $table === $wpdb->options && isset( $row['option_name'] ) && ( str_starts_with( $row['option_name'], '_csm_' ) || str_starts_with( $row['option_name'], 'wpmdb_state_' ) ) ) {
-							continue; }
+						$last    = $row;
 						$encoded = array();
 						foreach ( $row as $name => $value ) {
 							// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Protocol encoding preserves binary bytes; decoded input is validated before use.
@@ -395,8 +412,10 @@ final class CSM_Database {
 						CSM_Progress::update( array( 'count' => $rows ) );
 					}
 					$offset += count( $batch );
-				// phpcs:ignore Squiz.PHP.DisallowSizeFunctionsInLoops.Found -- Each fetched page replaces this batch; its size determines whether another page is needed.
-				} while ( count( $batch ) === 250 );
+					// phpcs:ignore Squiz.PHP.DisallowSizeFunctionsInLoops.Found -- Each fetched page replaces this batch; its size determines whether another page is needed.
+					if ( count( $batch ) < $limit ) {
+						break; }
+				} while ( true );
 				$line = CSM_Support::json( array( 'type' => 'table-end' ) );
 				if ( $chain ) {
 					$hash = CSM_Package::chain( $hash, $line );

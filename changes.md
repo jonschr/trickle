@@ -1,5 +1,14 @@
 # Changes
 
+## 1.0.13 — 2026-12-08
+
+- Use smaller database export pages based on average row size, cap options pages at 25 rows, and retry source statement timeouts with smaller pages while preserving snapshot consistency and checksums.
+- Exclude WP Migrate recent history (`wpmdb_recent_migrations`) from pulls and pushes while retaining WP Migrate settings and saved profiles. Excluded source records are left untouched.
+- Use WordPress versions for dashboard plugin/theme matches. Matching versions and downgrades remain unchecked in presets and bulk selections, with individual opt-in for either transfer direction.
+- Confirm before starting a dashboard transfer with more than 100 MB of selected images, including generated sizes. Check source image sizes before preparation and stop safely if the size cannot be determined.
+- Compact migration setup, unify plugin/theme controls, align table scrollbars, and reorganize media controls and library sizes into a responsive two-column layout.
+- Clarify recent-transfer results with copied-file counts and enabled empty selections; hide templates and recent history after selection with reduced-motion support. Keep setup available if reusing recent settings fails validation.
+
 ## 1.0.12 — 2026-12-08
 
 - Show the three most recent transfers as compact cards with status pills. Transfer details distinguish selected scope from confirmed tables, plugin/theme file counts, and media outcomes.

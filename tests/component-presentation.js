@@ -29,6 +29,7 @@ for(const isPull of [true,false]){
  src.plugins.push({id:'symlink',name:'Linked plugin',version:'1',protected:true,protected_reason:"This plugin contains symlinks and can't be transferred."});
  context.components('plugins');const row=controls.plugins.innerHTML.match(/<div class="csm-component csm-code-component" data-change="protected"[^]*?<\/div>/)[0];
  assert.match(row,/data-protected="true"[^>]* disabled/);assert(!row.includes(' checked'));assert.match(row,/This plugin contains symlinks/);assert.match(row,/Protected/);assert(!row.includes('csm-version-endpoint'));
+ assert(row.indexOf('csm-blocked-reason')>row.indexOf('csm-source-version'),'Protection note follows both version cells in either direction');
 }
 console.log('PASS Symlink rows lock and deselect in both directions with a visible reason.');
 // Recent settings and retained selections cannot re-check protected rows.
@@ -36,7 +37,9 @@ const inputs=[{value:'linked',dataset:{kind:'plugins',protected:'true'},checked:
 const restoreContext={document:{querySelectorAll:selector=>selector==='input[data-kind]'?inputs:selector==='input[data-kind="plugins"]'?inputs:[]},$:()=>({}),componentKinds:[],showComponent(){},renderReplacements(){},renderMedia(){},updateSelection(){},sites:{},session:null,source:()=>({plugins:[],themes:[]}),direction:()=> 'push'};
 vm.createContext(restoreContext);vm.runInContext(code.slice(code.indexOf('    function restoreSelection('),code.indexOf('    let mediaAnchor')),restoreContext);
 for(const strict of [true,false]){restoreContext.restoreSelection({plugins:['linked','ordinary'],themes:[],tables:[],media:'none'},strict);assert(!inputs[0].checked);assert(inputs[1].checked);}
+restoreContext.presetChosen=false;
 assert.throws(()=>restoreContext.restoreSelection({plugins:['absent']},true),/absent/);
+assert.equal(restoreContext.presetChosen,false,'A failed recent selection must leave templates and history available');
 console.log('PASS Restoring settings deselects protected rows and still rejects missing components.');
 
 remote.plugins.push({id:'linked-approved',name:'Approved linked plugin',version:'1.0',symlinks:true,protected:true,protected_reason:'This plugin contains symlinks.'});
@@ -61,7 +64,7 @@ for(const isPull of [false,true]){
 console.log('PASS Plugin and theme columns keep this site first and remote second for push and pull.');
 
 local.plugins[0].metadata_signature=remote.plugins[0].metadata_signature='same-size-and-mtime';
-context.components('plugins');assert.match(controls.plugins.innerHTML,/Size and timestamps match/);
+context.components('plugins');assert.match(controls.plugins.innerHTML,/Downgrade/);
 assert(!controls.plugins.innerHTML.includes('Source hash'));
 console.log('PASS Metadata matches do not require equal version labels or expose content-hash controls.');
 
@@ -69,14 +72,14 @@ console.log('PASS Metadata matches do not require equal version labels or expose
 for(const kind of ['plugins','themes']){
  const id=local[kind][0].id;local[kind][0].git=true;pull=true;context.components(kind);
  let row=controls[kind].innerHTML.split('class="csm-component csm-code-component"').find(row=>row.includes(`value="${id}"`));
- assert.match(row,/Git-protected · skipped/);assert.match(row,/Git repository on the destination/);assert.match(row,/data-protected="true"[^>]* disabled/);assert.match(row,/data-include-git=/);
+ assert.match(row,/Git-protected · skipped/);assert.doesNotMatch(row,/Git repository on the destination|Skipped by default/);assert.match(row,/data-protected="true"[^>]* disabled/);assert.match(row,/data-include-git=/);
  remote[kind].find(item=>item.id===id).include_git=true;context.components(kind);
  row=controls[kind].innerHTML.split('class="csm-component csm-code-component"').find(row=>row.includes(`value="${id}"`));
  assert.match(row,/data-protected="false"/);assert.match(row,/Git review required/);assert(!row.includes('data-include-git='));
  delete remote[kind].find(item=>item.id===id).include_git;delete local[kind][0].git;
 }
-pull=true;remote.plugins[0].git=true;context.components('plugins');assert.match(controls.plugins.innerHTML,/Git repository on the source/);
-pull=false;context.components('plugins');assert.match(controls.plugins.innerHTML,/Git repository on the destination/);
+pull=true;remote.plugins[0].git=true;context.components('plugins');assert.doesNotMatch(controls.plugins.innerHTML,/Git repository on the source/);assert.match(controls.plugins.innerHTML,/Git-protected · skipped/);assert.match(controls.plugins.innerHTML,/Include Git files/);
+pull=false;context.components('plugins');assert.doesNotMatch(controls.plugins.innerHTML,/Git repository on the destination/);assert.match(controls.plugins.innerHTML,/Git-protected · skipped/);assert.match(controls.plugins.innerHTML,/Include Git files/);
 remote.plugins[0].git=false;local.plugins[0].git=true;context.components('plugins');assert(!controls.plugins.innerHTML.includes('Git-protected'));
 local.plugins[0].git=false;
 remote.plugins[0].include_git=true;restoreContext.source=()=>remote;rebuilt=[];restoreContext.restoreSelection({plugins:[],themes:[],tables:[],media:'none'},false);assert.equal(remote.plugins[0].include_git,undefined);assert(rebuilt.includes('plugins'));
@@ -106,3 +109,28 @@ for(const kind of ['plugins','themes']){
  context.components(kind);const next=controls[kind].querySelector();assert.notEqual(next,previous);assert.equal(next.scrollTop,650);assert.equal(next.scrollLeft,125);
 }
 console.log('PASS Plugin/theme rebuilds preserve vertical and horizontal scroll across replaced containers.');
+
+// Downgrade selection metadata is independent of file-match presentation and direction.
+for(const kind of ['plugins','themes']){
+ const a=local[kind][0],b=remote[kind].find(item=>item.id===a.id);
+ b.version_order=-1;a.version_order=1;b.version='1.0';a.version='2.0';
+ b.metadata_signature=a.metadata_signature='equal-metadata';
+ pull=true;context.components(kind);
+ let row=controls[kind].innerHTML.split('class="csm-component csm-code-component"').find(row=>row.includes(`value="${b.id}"`));
+ assert.match(row,/data-downgrade="true"/);assert.match(row,/Downgrade/);
+ pull=false;context.components(kind);
+ row=controls[kind].innerHTML.split('class="csm-component csm-code-component"').find(row=>row.includes(`value="${a.id}"`));
+ assert.match(row,/data-downgrade="false"/);
+ a.version='1.0';a.version_order=-1;b.version='2.0';b.version_order=1;
+ context.components(kind);row=controls[kind].innerHTML.split('class="csm-component csm-code-component"').find(row=>row.includes(`value="${a.id}"`));assert.match(row,/data-downgrade="true"/);
+ pull=true;context.components(kind);row=controls[kind].innerHTML.split('class="csm-component csm-code-component"').find(row=>row.includes(`value="${b.id}"`));assert.match(row,/data-downgrade="false"/);
+}
+console.log('PASS Plugin/theme downgrade flags follow source/destination versions even when metadata matches.');
+
+for(const kind of ['plugins','themes']){
+ const a=local[kind][0],b=remote[kind].find(item=>item.id===a.id);
+ a.version='1.0';b.version='1.0.0';a.version_order=b.version_order=0;a.metadata_signature='different-a';b.metadata_signature='different-b';
+ for(const flow of [true,false]){pull=flow;context.components(kind);const row=controls[kind].innerHTML.split('class="csm-component csm-code-component"').find(row=>row.includes(`value="${a.id}"`));assert.match(row,/data-version-match="true"/);assert.match(row,/Same version/);assert(!row.includes('Files differ'));}
+ a.version=b.version='';a.version_order=b.version_order=null;context.components(kind);const unknown=controls[kind].innerHTML.split('class="csm-component csm-code-component"').find(row=>row.includes(`value="${a.id}"`));assert.match(unknown,/data-version-match="false"/);
+}
+console.log('PASS WordPress-equal versions match in push/pull despite different metadata; unknown versions are not matched.');

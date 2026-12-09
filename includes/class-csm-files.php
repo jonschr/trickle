@@ -400,6 +400,38 @@ final class CSM_Files {
 	}
 
 	/**
+	 * Count selected image bytes for the start confirmation, stopping above 100 MB.
+	 *
+	 * @param array $selection Approved media scope; no component files are inspected.
+	 * @throws RuntimeException If the selected images cannot be sized safely.
+	 */
+	public static function image_bytes( array $selection ): int {
+		$selection            = self::media_selection( $selection );
+		$selection['plugins'] = array();
+		$selection['themes']  = array();
+		if ( 'none' === $selection['media'] ) {
+			return 0; }
+		if ( 'compare' === $selection['media'] ) {
+			$selection['media'] = 'all'; }
+		$total    = 0;
+		$deadline = hrtime( true ) / 1e9 + 45;
+		foreach ( self::paths( $selection ) as [$relative, $path] ) {
+			if ( hrtime( true ) / 1e9 >= $deadline ) {
+				throw new RuntimeException( 'Image size check exceeded its time limit. Narrow the media selection.' ); }
+			if ( ! str_starts_with( (string) wp_check_filetype( $path )['type'], 'image/' ) ) {
+				continue; }
+			clearstatcache( true, $path );
+			$size = filesize( $path );
+			if ( false === $size ) {
+				throw new RuntimeException( 'Cannot read a selected image size.' ); }
+			$total += $size;
+			if ( $total > 100000000 ) {
+				break; }
+		}
+		return $total;
+	}
+
+	/**
 	 * Resolve media-selection rules into their normalized representation.
 	 *
 	 * @param array $selection Approved database, component and media selection with transfer policies.

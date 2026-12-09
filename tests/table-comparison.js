@@ -10,8 +10,8 @@ const context={$:id=>controls[id],direction:()=> 'push',source:()=>src,destinati
 vm.createContext(context);vm.runInContext(code.slice(code.indexOf('    const esc ='),code.indexOf('    const transferMeter'))+code.slice(code.indexOf('    function renderTables('),code.indexOf('    function updateSelection(')),context);
 context.renderTables();let html=controls.tables.innerHTML;
 const initialHeaders=html.match(/<thead>(.*?)<\/thead>/)[1];
-assert.doesNotMatch(initialHeaders,/<strong>/,'Site names live outside the single-line column headers');
-assert.match(html,/<p class="csm-table-context"><span><strong>Source:<\/strong> Source<\/span><span><strong>Destination:<\/strong> Destination/);
+assert.doesNotMatch(initialHeaders,/<strong>/,'Column headings remain single-line labels');
+assert.doesNotMatch(html,/csm-table-context/);
 assert.match(initialHeaders,/viewBox="0 0 32 32" width="20" height="20"/,'Sort controls use full-size Carbon arrows');
 assert.match(initialHeaders,/data-sort="source_bytes" aria-label="Sort by source size ascending"/,'Active sort describes its reverse action');
 assert.match(initialHeaders,/aria-sort="descending"/);
@@ -68,10 +68,9 @@ for(const mode of ['push','pull']){
  assert((headers.indexOf('data-sort="destination_bytes"')<headers.indexOf('data-sort="source_bytes"'))===(mode==='pull'));
  const row=html.match(/<tbody><tr>(.*?)<\/tr>/)[1];
  assert((row.indexOf('class="csm-table-destination"')<row.indexOf('class="csm-table-source"'))===(mode==='pull'));
- const contextLine=html.match(/<p class="csm-table-context">(.*?)<\/p>/)[1];
- assert((contextLine.indexOf('Destination:')<contextLine.indexOf('Source:'))===(mode==='pull'));
+ assert.doesNotMatch(html,/csm-table-context/);
 }
-console.log('PASS Table headings, values and site labels follow card order in both directions.');
+console.log('PASS Table headings and values follow card order without the duplicate site caption in both directions.');
 
 const previousScroll=controls.tables.querySelector();previousScroll.scrollTop=480;previousScroll.scrollLeft=160;
 context.renderTables();const nextScroll=controls.tables.querySelector();assert.notEqual(previousScroll,nextScroll);assert.equal(nextScroll.scrollTop,480);assert.equal(nextScroll.scrollLeft,160);

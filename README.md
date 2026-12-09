@@ -11,11 +11,13 @@ Trickle transfers selected database tables, plugins, themes, and media between W
 
 Treat connection codes like passwords. Selected items replace their destination counterparts. When database tables are included, plugin activation follows the source by default, with an option to retain the destination’s active-plugin list. Transfers without database tables never change that list.
 
-Recent transfers remain visible as compact cards. Open a card to inspect selected scope, confirmed results and available failure details.
+Recent transfers appear as compact cards before choosing a preset. Open a card to inspect selected scope, confirmed results and failure details, or reuse its settings. Presets and recent history hide after selection and return when setup resets.
 
 ## Transfer behavior
 
 - File comparisons use size and modification time. Matching files are skipped; transferred contents retain stream checksums and installed-file verification.
+- Starting a transfer with more than 100 MB (100,000,000 bytes) of selected images requires confirmation. Originals and generated sizes count; non-image uploads do not. The bounded size check runs only at start, before preparation, and matching files may still be skipped during transfer.
+- In dashboard presets, reused recent settings, and bulk selections, plugins and themes with matching WordPress versions, and downgrades, stay unchecked for both push and pull. Select matching versions or downgrades individually; selecting a child theme does not automatically select a matching or downgraded parent.
 - Changed plugins and themes replace complete components, including removal of obsolete files. Protected destination exclusions are retained.
 - Plugins and themes stream into private destination staging. Media streams into adjacent, uniquely named `.part` files in uploads, then renames into place during apply after the existing rollback backup is saved. Media parts contain only media accepted by the existing file policy. Uploads is not a private storage boundary; database and code staging, credentials, and backups stay private. No web-server rewrite rule is required. There is no complete source archive or destination decompression archive. Bounded windows and verified frame-prefix checkpoints support interrupted push and pull requests. Request limits apply to individual steps, not the entire migration.
 - Database exports retain their consistent snapshots. Existing snapshot transfers and explicitly selected chunked transport remain supported.
@@ -23,6 +25,7 @@ Recent transfers remain visible as compact cards. Open a card to inspect selecte
 - Interrupted transfers retain checkpoints for resuming. Failed replacements attempt rollback; three destination backups are retained for manual restoration.
 - Private component preparation and completed-component counters checkpoint in batches. Live replacements retain their durable journals; the complete recovery plan is persisted and checked before replacement begins. Replaying an unacknowledged batch is safe.
 - Database imports use private staging tables before replacement. InnoDB, MyISAM, and MEMORY source tables are supported. Nontransactional source tables require read locks and `LOCK TABLES` permission; writes may wait during export. Related foreign-key tables must be selected together.
+- Database exports omit source-local Trickle checkpoints, WP Migrate job state, and WP Migrate recent history (`wpmdb_recent_migrations`). WP Migrate settings and saved profiles remain included. Source records are left untouched.
 - Staged database inserts batch up to 250 rows and 256 KiB, reduced to fit the server packet allowance. Buffered rows and their cursor commit in the same transaction; individual larger rows keep the existing single-row path.
 - Ordinary destination web requests pause during replacement and verification. Trickle control and recovery requests remain available.
 - Installed-file verification checks changed media and rebuilt components. It verifies migration integrity, not application behavior.
@@ -78,3 +81,5 @@ Sites behind hosting-provider HTTP Basic Auth can enter the site-protection user
 File change selection uses size and modification time for plugins, themes and media; it does not read file contents to compare them before transfer. Transferred contents retain stream checksums and installed-file verification. Force retransfer sends matching files as well.
 
 Pushes keep one data request active. While awaiting a receipt, the sending plugin can prepare one additional private replay window; the current window remains available until acknowledged. No helper process or additional receiver worker is required. Small-file checksum acceleration is bounded to 2 MiB; larger files keep streaming checksums.
+
+Plugin/theme setup matching uses WordPress version numbers and does not run automatic size/timestamp comparisons. Transfer-time file verification and identical-file skips still apply to selected components.

@@ -4,10 +4,10 @@ const source = fs.readFileSync(require('node:path').join(__dirname,'../assets/ad
 const controls = new Map();
 const selection = {tables:['wp_posts'],plugins:['fixture'],themes:[],media:'none'};
 function context(options={}) {
- const calls=[],finished=[],timers=[];let logReads=0;
+ const calls=[],finished=[],timers=[],prompts=[];let logReads=0;
  const c={pauseComparisons:async()=>{},activeRequests:new Set(),updateSelection(){},updateSetup(){},destinationAction:()=> 'Pull into this site',transferView:false,cancellation:0,cancelling:false,cancelled:()=>Object.assign(Error("Transfer cancelled."),{cancelled:true}),esc:String,session:options.session || null,summary:null,sites:{local:{plugin_version:'test'}},previewId:'',previewItems:[],
   $:id=>{if(!controls.has(id))controls.set(id,{value:'remote',removeAttribute(){}});return controls.get(id);},
-  currentSelection:()=>selection,destination:()=>({url:'https://destination.test'}),source:()=>({url:'https://source.test'}),direction:()=> 'pull',transferAction:()=> 'Pull',
+  confirm:text=>{prompts.push(text);return options.confirm!==false;},currentSelection:()=>options.selection || selection,destination:()=>({url:'https://destination.test'}),source:()=>({url:'https://source.test'}),direction:()=> 'pull',transferAction:()=> 'Pull',
   transferMeter:{begin(){},update(){},setPhase(){},finish(){}},showSummary(){},renderActivity(){},message(){},load:async()=>{},reviewGitFolders:async()=>[],
   finishTransfer:async(result,route)=>{finished.push([result.status,route.id]);c.session=null;},
   setTimeout:(fn,ms)=>{timers.push({fn,ms});if(fn.name!=='poll')fn();return 0;},clearTimeout(){},
@@ -30,7 +30,7 @@ function context(options={}) {
  vm.createContext(c);
  vm.runInContext(source.slice(source.indexOf('    async function transferRequest('),source.indexOf('    async function run(')),c);
  vm.runInContext(source.slice(source.indexOf('    async function migrate('),source.indexOf("    $('stage').addEventListener",source.indexOf('    async function migrate('))),c);
- return {c,calls,finished,timers,get logReads(){return logReads;}};
+ return {c,calls,finished,timers,prompts,get logReads(){return logReads;}};
 }
 (async()=>{
  let releasePoll;let x=context({handler(op){if(op==='transfer')return new Promise(resolve=>releasePoll=resolve);if(op==='progress')return {poll_retry_after:20};}});
@@ -39,6 +39,16 @@ function context(options={}) {
  x=context({handler(op){if(op==='commit')throw Object.assign(Error('Rate limited'),{retryAfter:30,retryable:true});}});
  await assert.rejects(x.c.transferRequest('commit',{id:'limited'}),e=>e.pending);assert.deepEqual(x.calls,['commit'],'Cooldown does not trigger immediate status or recovery traffic');
  x=context();await x.c.migrate();assert.deepEqual(x.calls,['review','prepare','transfer','transfer','commit']);assert.deepEqual(x.finished,[['applied','transfer']]);assert.equal(x.c.session,null);assert.equal(x.logReads,1,'Fast transfers fetch final history once, not after every stream');
+ for(const size of [0,99999999,100000000,100000001]){
+  for(const flow of ['push','pull']){
+   x=context({selection:{...selection,media:'selected',media_ids:[1]},handler(op){if(op==='review')return {git_folders:[],image_bytes:size};}});x.c.direction=()=>flow;
+   await x.c.migrate();assert.equal(x.prompts.length,size>100000000?1:0);assert(x.calls.includes('commit'));
+  }
+ }
+ x=context({confirm:false,selection:{...selection,media:'all'},handler(op){if(op==='review')return {git_folders:[],image_bytes:100000001};}});await x.c.migrate();assert.deepEqual(x.calls,['review']);assert.equal(x.c.session,null);assert.equal(x.c.transferView,false);
+ x=context({selection:{...selection,media:'uploaded'},handler(op){if(op==='review')return {git_folders:[]};}});await assert.rejects(()=>x.c.migrate(),/Unable to verify/);assert(!x.calls.includes('prepare'));
+ x=context({session:{id:'retained',automatic:true},confirm:false,selection:{...selection,media:'all'},status:{status:'staging',pending:['files']}});await x.c.migrate();assert.equal(x.prompts.length,0,'Resume does not repeat start confirmation');
+ console.log('PASS Image size confirmation: strict100MB threshold, push/pull, acceptance, refusal before preparation, unknown size and resume.');
  x=context({handler(op){if(op==='transfer')throw Error('Snapshot failed');}});await assert.rejects(()=>x.c.migrate(),/Snapshot failed/);assert.equal(x.calls.includes('commit'),false);assert.equal(x.calls.filter(op=>op==='transfer').length,1);assert.equal(x.calls.at(-1),'recover');
  x=context({handler(op){if(op==='transfer')throw Object.assign(Error('Another transfer is running on this site.'),{busy:true,retryable:true});}});await x.c.migrate();assert.equal(x.calls.includes('recover'),false);assert.equal(x.c.session.id,'transfer');
  let drops=0;x=context({handler(op){if(op==='transfer' && drops++<2)throw Object.assign(Error('Network connection interrupted'),{retryable:true});}});await x.c.migrate();assert.equal(x.calls.filter(op=>op==='transfer').length,4);assert.equal(x.calls.filter(op=>op==='commit').length,1);

@@ -285,15 +285,17 @@ final class CSM_Controller {
 	 * @param array      $selection Approved database, component and media selection with transfer policies.
 	 * @param array      $confirmed Explicit Git-folder approvals supplied for this selection.
 	 * @param array|null $remote Optional previously fetched remote manifest.
+	 * @param bool       $measure_images Whether to measure the selected source images for start confirmation.
 	 * @throws RuntimeException If the operation fails validation or cannot complete safely.
 	 */
-	private static function review( array $peer, bool $pull, array $selection, array $confirmed = array(), ?array $remote = null ): array {
+	private static function review( array $peer, bool $pull, array $selection, array $confirmed = array(), ?array $remote = null, bool $measure_images = false ): array {
 		$remote ??= CSM_Transport::request(
 			$peer,
 			'file_policy',
 			array(
-				'selection' => $selection,
-				'source'    => $pull,
+				'selection'      => $selection,
+				'source'         => $pull,
+				'measure_images' => $pull && $measure_images,
 			)
 		);
 		$local    = CSM_Files::git_folders( $selection, ! $pull );
@@ -302,7 +304,8 @@ final class CSM_Controller {
 			if ( ! is_string( $folder ) || ! in_array( $folder, $folders, true ) ) {
 				throw new RuntimeException( 'Git confirmation no longer matches the selected folders. Review the transfer again.' ); }
 		}
-		return array(
+		$images = $measure_images ? array( 'image_bytes' => $pull ? ( $remote['image_bytes'] ?? null ) : CSM_Files::image_bytes( $selection ) ) : array();
+		return $images + array(
 			'git_folders'        => array_map(
 				static fn( $folder ) => array(
 					'path'        => $folder,
@@ -1736,7 +1739,7 @@ final class CSM_Controller {
 			self::assert_remote( $peer );
 			if ( ! in_array( $data['direction'] ?? '', array( 'push', 'pull' ), true ) ) {
 				throw new RuntimeException( 'Choose push or pull.' ); }
-			return self::review( $peer, 'pull' === $data['direction'], $data['selection'] ?? array(), $data['git_confirmed'] ?? array() );
+			return self::review( $peer, 'pull' === $data['direction'], $data['selection'] ?? array(), $data['git_confirmed'] ?? array(), null, ! empty( $data['measure_images'] ) );
 		}
 		if ( 'prepare' === $action ) {
 			return self::prepare_transfer( $data ); }

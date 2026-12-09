@@ -497,7 +497,11 @@ final class CSM_Plugin {
 					CSM_Segments::release_comparison( $work_id );
 				} self::respond( $result ); }
 			if ( 'file_policy' === $action ) {
-				self::respond( array( 'git_folders' => CSM_Files::git_folders( $data['selection'] ?? array(), ! empty( $data['source'] ) ) ) ); }
+
+				$result = array( 'git_folders' => CSM_Files::git_folders( $data['selection'] ?? array(), ! empty( $data['source'] ) ) );
+				if ( ! empty( $data['source'] ) && ! empty( $data['measure_images'] ) ) {
+					$result['image_bytes'] = CSM_Files::image_bytes( $data['selection'] ?? array() ); }
+				self::respond( $result ); }
 			if ( 'media_hashes' === $action ) {
 				$result = CSM_Media::inventory( $data );
 				CSM_Progress::update( array( 'component' => '' ) );

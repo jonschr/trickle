@@ -7,19 +7,26 @@ const target={prefix:'local_',url:'https://local.test',name:'Local',plugins:[{id
 const rows=Object.fromEntries(['plugins','tables'].map(kind=>[kind,source[kind].map((item,i)=>{const row={hidden:false};return {value:item.id,checked:i===0,row,closest:()=>row};})]));
 for(const kind of ['plugins','tables']) {$(kind).querySelectorAll=()=>rows[kind];$('search-'+kind).value='';$('filter-'+kind).value='all';}
 const c={versionsMatch:()=>true,transferVersionMatches:()=>true,inventoryLoading:false,inventoryError:'',presetLoading:false,document:{querySelectorAll:()=>[]},$,source:()=>source,destination:()=>target,sites:{},session:null,busy:false,transferView:false,presetUndo:null,presetChosen:true,activePreset:'',connectionState:{selected:'prod',recents:[],connections:[{id:'prod',name:'Production'}]},direction:()=> 'pull',siteLabel:site=>site.name || site.url};
-vm.createContext(c);vm.runInContext(code.slice(code.indexOf('    function destinationAction('),code.indexOf('    function transferVersionMatches(')),c);
-c.filterComponents('plugins');assert(rows.plugins.every(row=>!row.row.hidden));
+vm.createContext(c);vm.runInContext(code.slice(code.indexOf('    function versionChange('),code.indexOf('    function components(')),c);vm.runInContext(code.slice(code.indexOf('    function destinationAction('),code.indexOf('    function transferVersionMatches(')),c);
+$('show-matching-plugins').checked=true;c.filterComponents('plugins');assert(rows.plugins.every(row=>!row.row.hidden));
 $('search-plugins').value='SECOND';c.filterComponents('plugins');assert.equal(rows.plugins[0].row.hidden,true);assert.equal(rows.plugins[1].row.hidden,false);assert.equal(rows.plugins[0].checked,true,'Search preserves selection');
 $('search-plugins').value='';$('filter-plugins').value='different';c.filterComponents('plugins');assert.equal(rows.plugins[0].row.hidden,true);assert.equal(rows.plugins[1].row.hidden,false);
 $('filter-plugins').value='updates';c.filterComponents('plugins');assert.equal(rows.plugins[1].row.hidden,false);
 $('filter-plugins').value='selected';c.filterComponents('plugins');assert.equal(rows.plugins[0].row.hidden,false);assert.equal(rows.plugins[1].row.hidden,true);
 $('search-tables').value='missing';c.filterComponents('tables');assert.equal($('filter-empty-tables').hidden,false);assert.equal($('filter-count-tables').textContent,'0 of 2');assert.equal(rows.tables[0].checked,true);
+const originalLookup=c.$;c.$=id=>id==='filter-tables'?null:$(id);
+$('search-tables').value='OPTIONS';c.filterComponents('tables');assert.equal(rows.tables[0].row.hidden,true);assert.equal(rows.tables[1].row.hidden,false);assert.equal($('filter-count-tables').textContent,'1 of 2');assert.equal(rows.tables[0].checked,true);
+$('search-tables').value='';c.filterComponents('tables');assert(rows.tables.every(input=>!input.row.hidden));c.$=originalLookup;
 c.syncTransferDialog=()=>{};
-vm.runInContext('presetChosen=true',c);$('completion').hidden=true;$('selection-summary').textContent='2 tables';c.updateSetup();assert.equal($('preset').disabled,false);assert.equal($('transfer-shortcuts').hidden,false);
+c.connectionState.recents=[{id:'history'}];vm.runInContext('presetChosen=true',c);c.updateSetup();assert.equal($('recent-wrap').hidden,true);
+vm.runInContext('presetChosen=false',c);c.updateSetup();assert.equal($('recent-wrap').hidden,false,'Resetting setup restores recent transfers');
+vm.runInContext('presetChosen=true',c);c.updateSetup();assert.equal($('recent-wrap').hidden,true);c.connectionState.recents=[];
+vm.runInContext('presetChosen=true',c);$('completion').hidden=true;$('selection-summary').textContent='2 tables';c.updateSetup();assert.equal($('preset').disabled,false);assert.equal($('transfer-shortcuts').hidden,true);
 for(const blocked of [{inventoryLoading:true},{inventoryError:'Endpoint unavailable'},{sites:null},{versionsMatch:()=>false},{transferVersionMatches:()=>false}]){const previous=Object.fromEntries(Object.keys(blocked).map(key=>[key,c[key]]));Object.assign(c,blocked);c.updateSetup();assert.equal($('transfer-shortcuts').hidden,true);assert.equal($('selection-workspace').hidden,true);assert.equal($('preset').disabled,true);Object.assign(c,previous);}
-c.updateSetup();assert.equal($('transfer-shortcuts').hidden,false,'Successful reload or sync restores presets');assert.equal($('selection-workspace').hidden,false);
+c.updateSetup();assert.equal($('transfer-shortcuts').hidden,true,'Reload or sync keeps presets hidden after selection');assert.equal($('selection-workspace').hidden,false);
+vm.runInContext('presetChosen=false',c);c.updateSetup();assert.equal($('transfer-shortcuts').hidden,false,'A new transfer shows presets');assert.equal($('selection-workspace').hidden,true);
 c.session={direction:'pull',destination:'https://local.test'};c.busy=true;c.updateSetup();assert.equal($('stage').hidden,true);assert.equal($('preset').disabled,true);assert.equal($('flip-direction').disabled,true,'Direction cannot change during a retained transfer');
-c.busy=false;c.updateSetup();assert.equal($('stage').hidden,false,'An interrupted transfer keeps its resume action');
+c.busy=false;c.updateSetup();assert.equal($('transfer-shortcuts').hidden,true,'Retained transfers hide presets');assert.equal($('selection-workspace').hidden,false);assert.equal($('stage').hidden,false,'An interrupted transfer keeps its resume action');
 assert.equal(c.destinationAction(),'Pull into Local');c.session.direction='push';$('remote-site').value='prod';assert.equal(c.destinationAction(),'Push to Local');
 console.log('Selection UI checks passed: filters preserve selection, no-match state, locked selection and resume action, explicit destination.');
 
@@ -37,8 +44,8 @@ console.log('Route checks passed: current site first, arrow follows push/pull, r
 
 // Matching is never inferred from a version alone.
 $('filter-plugins').value='all';$('search-plugins').value='';$('show-matching-plugins').checked=false;
-source.plugins[0].metadata_signature='one';target.plugins[0].metadata_signature='two';c.filterComponents('plugins');assert.equal(rows.plugins[0].row.hidden,false,'Same version but different files remains visible');
+source.plugins[0].metadata_signature='one';target.plugins[0].metadata_signature='two';c.filterComponents('plugins');assert.equal(rows.plugins[0].row.hidden,true,'Same version is matching even when file metadata differs');
 target.plugins[0].metadata_signature='one';c.filterComponents('plugins');assert.equal(rows.plugins[0].row.hidden,true,'Only a size/timestamp metadata match is hidden');
 $('show-matching-plugins').checked=true;c.filterComponents('plugins');assert.equal(rows.plugins[0].row.hidden,false);
-delete source.plugins[0].metadata_signature;$('show-matching-plugins').checked=false;c.filterComponents('plugins');assert.equal(rows.plugins[0].row.hidden,false,'Unknown hash remains visible');
-console.log('PASS Matching visibility requires version and nonempty hash equality.');
+delete source.plugins[0].metadata_signature;source.plugins[0].version='';$('show-matching-plugins').checked=false;c.filterComponents('plugins');assert.equal(rows.plugins[0].row.hidden,false,'Unknown hash remains visible');
+console.log('PASS Matching visibility uses versions alone; unknown versions remain visible.');
