@@ -695,6 +695,13 @@ final class CSM_Plugin {
 		}
 		if ( ! $selection['tables'] && ! $selection['plugins'] && ! $selection['themes'] && 'none' === $selection['media'] ) {
 			throw new RuntimeException( 'Select something to transfer.' ); }
+		CSM_Files::overwrite_links( '', $selection );
+		unset( $selection['symlink_targets'], $selection['symlink_links'] );
+		foreach ( $selection['overwrite_symlinks'] ?? array() as $component ) {
+			$selection['symlink_targets'][ $component ] = CSM_Files::destination( $component, $selection );
+			[$kind, $id]                                = explode( '/', $component );
+			$selection['symlink_links'][ $component ]   = readlink( CSM_Files::root( $kind, $id ) . '/' . $id );
+		}
 		$media_paths = isset( $selection['media_source'] ) ? CSM_Media_Paths::plan( $selection['media_source'] ) : null;
 		unset( $selection['media_paths'] );
 		if ( null !== $media_paths ) {
@@ -943,14 +950,15 @@ final class CSM_Plugin {
 						'bytes'     => 0,
 					)
 				);
-				$root = CSM_Files::root( $kind, $component );
-				$path = $root . '/' . CSM_Files::safe_relative( $component );
+				if ( CSM_Files::skipped( $kind . '/' . $component, $job['selection'] ) ) {
+					continue; }
+				$path = CSM_Files::destination( $kind . '/' . CSM_Files::safe_relative( $component ), $job['selection'] );
 				if ( ! file_exists( $path ) ) {
 					continue; }
 				if ( is_link( $path ) ) {
 					throw new RuntimeException( 'Destination component is a symbolic link.' ); }
 				foreach ( CSM_Files::scan( $path, $kind . '/' . $component, $job['selection'] + array( 'protect_source_git' => true ) ) as $file ) {
-					$relative = $kind . '/' . substr( $file, strlen( $root ) + 1 );
+					$relative = $kind . '/' . $component . substr( $file, strlen( $path ) );
 					if ( ! empty( $new[ $relative ]['unchanged'] ) ) {
 						continue; }
 					$paths[ $relative ] = CSM_Files::destination( $relative, $job['selection'] );
@@ -1144,7 +1152,9 @@ final class CSM_Plugin {
 			if ( 'obsolete' === $state['phase'] ) {
 				$roots = array(); foreach ( array( 'plugins', 'themes' ) as $kind ) {
 					foreach ( $job['selection'][ $kind ] as $component ) {
-						$roots[] = array( CSM_Files::root( $kind, $component ) . '/' . CSM_Files::safe_relative( $component ), $kind . '/' . $component );
+						if ( CSM_Files::skipped( $kind . '/' . $component, $job['selection'] ) ) {
+							continue; }
+						$roots[] = array( CSM_Files::destination( $kind . '/' . CSM_Files::safe_relative( $component ), $job['selection'] ), $kind . '/' . $component );
 					}
 				}
 				$state['walk'] ??= array();
@@ -1853,10 +1863,7 @@ final class CSM_Plugin {
 				true
 			);
 			if ( ! empty( $job['selection']['tables'] ) && isset( $job['active_plugins_before'] ) ) {
-				$expected = array_values( array_diff( $job['source_active_plugins'], $job['activation_missing'] ?? array() ) );
-				$own      = plugin_basename( CSM_FILE );
-				if ( ! in_array( $own, $expected, true ) ) {
-					$expected[] = $own; }
+				$expected = CSM_Activation::expected( $job );
 				if ( CSM_Activation::current() !== $expected ) {
 					throw new RuntimeException( 'Plugin activation changed during replacement verification.' ); }
 			}

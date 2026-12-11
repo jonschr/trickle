@@ -15,7 +15,7 @@ final class CSM_Components {
 	 * @param array $selection Approved database, component and media selection with transfer policies.
 	 */
 	private static function cache_path( array $selection ): string {
-		return CSM_Support::private_dir() . '/components-' . substr( hash( 'sha256', CSM_Support::json( array( $selection['plugins'] ?? array(), $selection['themes'] ?? array(), $selection['skip_paths'] ?? array(), $selection['git_overrides'] ?? array(), $selection['follow_symlinks'] ?? array() ) ) ), 0, 24 ) . '.json';
+		return CSM_Support::private_dir() . '/components-' . substr( hash( 'sha256', CSM_Support::json( array( $selection['plugins'] ?? array(), $selection['themes'] ?? array(), $selection['skip_paths'] ?? array(), $selection['git_overrides'] ?? array(), $selection['follow_symlinks'] ?? array(), $selection['overwrite_symlinks'] ?? array() ) ) ), 0, 24 ) . '.json';
 	}
 
 	/**
@@ -97,6 +97,8 @@ final class CSM_Components {
 				CSM_Files::safe_relative( $id );
 				if ( str_contains( $id, '/' ) ) {
 					throw new RuntimeException( 'Invalid component ID.' ); }
+				if ( ! $source && CSM_Files::overwrite_links( $kind . '/' . $id, $selection ) ) {
+					continue; }
 				$root = CSM_Files::root( $kind, $id );
 				foreach ( CSM_Files::scan( $root . '/' . $id, $kind . '/' . $id, $selection, null, $source ) as $file ) {
 					$relative = $kind . '/' . substr( $file, strlen( $root ) + 1 );

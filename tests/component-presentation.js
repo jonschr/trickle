@@ -144,3 +144,24 @@ for(const isPull of [true,false])for(const kind of ['plugins','themes']){
  delete entry.compatibility_error;
 }
 console.log('PASS Incompatible components are visibly skipped and disabled in both transfer directions.');
+
+for(const isPull of [true,false])for(const kind of ['plugins','themes']){
+ pull=isPull;const src=isPull?remote:local,dst=isPull?local:remote,item=src[kind][0],target=dst[kind].find(row=>row.id===item.id);
+ target.symlinks=true;target.symlink_root=true;target.git=true;
+ context.components(kind);let row=controls[kind].innerHTML.split('class="csm-component csm-code-component"').find(row=>row.includes(`value="${item.id}"`));
+ assert.match(row,/data-protected="true"[^>]* disabled/);assert.match(row,/Destination contains symlinks/);assert.match(row,/data-overwrite-links=/);
+ item.overwrite_symlinks=true;context.components(kind);row=controls[kind].innerHTML.split('class="csm-component csm-code-component"').find(row=>row.includes(`value="${item.id}"`));assert.match(row,/data-protected="false"/);assert.match(row,/development files will be overwritten/);
+ delete item.overwrite_symlinks;target.symlinks=false;target.symlink_root=false;target.git=false;
+}
+console.log('PASS Destination links are skipped on push/pull until their own explicit overwrite approval, including Git-backed development targets.');
+let overwriteClick,overwriteConfirm=false,overwritePrompt='';
+const overwriteItem={id:'linked',name:'Development plugin'},overwriteInput={value:'linked',dataset:{protected:'true'},checked:false,focus(){this.focused=true;}},keptInput={value:'ordinary',dataset:{},checked:true};
+const overwriteControls={workspace:{addEventListener(type,fn){overwriteClick=fn;}},recent:{value:'saved'}};
+const overwriteContext={busy:false,session:null,$:id=>overwriteControls[id],source:()=>({plugins:[overwriteItem]}),destination:()=>({plugins:[{id:'linked',symlink_root:true}]}),confirm:message=>{overwritePrompt=message;return overwriteConfirm;},document:{querySelectorAll:()=>[overwriteInput,keptInput]},components(){overwriteInput.dataset.protected='false';},lockSelection(){},updateSelection(){}};
+vm.createContext(overwriteContext);const overwriteStart=code.indexOf("    $('workspace').addEventListener('click', event => {\n        const button=event.target.closest('[data-overwrite-links]');");vm.runInContext(code.slice(overwriteStart,code.indexOf("    document.addEventListener('scroll'",overwriteStart)),overwriteContext);
+const overwriteEvent={target:{closest:()=>({dataset:{overwriteKind:'plugins',overwriteLinks:'linked'}})},preventDefault(){},stopPropagation(){}};
+overwriteClick(overwriteEvent);assert(!overwriteItem.overwrite_symlinks&&!overwriteInput.checked);assert.match(overwritePrompt,/uncommitted development changes/);assert.match(overwritePrompt,/shortcut stays in place/);
+overwriteConfirm=true;overwriteClick(overwriteEvent);assert(overwriteItem.overwrite_symlinks&&overwriteInput.checked&&keptInput.checked&&overwriteInput.focused);
+delete overwriteItem.overwrite_symlinks;overwriteContext.busy=true;overwriteClick(overwriteEvent);assert(!overwriteItem.overwrite_symlinks);overwriteContext.busy=false;overwriteContext.session={id:'retained'};overwriteClick(overwriteEvent);assert(!overwriteItem.overwrite_symlinks);
+restoreContext.source=()=>({plugins:[overwriteItem],themes:[]});overwriteItem.overwrite_symlinks=true;restoreContext.restoreSelection({plugins:['linked','ordinary'],themes:[],tables:[],media:'none',overwrite_symlinks:['plugins/linked']},false);assert.equal(overwriteItem.overwrite_symlinks,undefined);
+console.log('PASS Cancel/confirm, warning copy, selection preservation, focus, busy guards and fresh approval for reused settings.');

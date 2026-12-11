@@ -1,5 +1,21 @@
 # Changes
 
+## 1.0.18 — 2026-12-11
+
+- Exclude Malcure's regenerable `wpmr_scanned_files` index from database transfers; its host-specific paths can exceed the column limit after migration.
+
+## 1.0.17 — 2026-12-09
+
+- Use the same protected-plugin activation list when applying and verifying a transfer, preventing false verification failures and rollback when a skipped linked plugin retains its local state.
+
+## 1.0.16 — 2026-12-09
+
+- Preserve the local activation state of skipped symlinked plugins during database pulls and pushes, including broken shortcuts. Keep activation previews, missing-plugin notices and rollback consistent with that protection.
+
+## 1.0.15 — 2026-12-09
+
+- Leave plugins and themes with destination symlinks unchecked in presets and reused settings. Require fresh per-component confirmation before overwriting a linked development directory, keep its shortcut and Git metadata, and retain rollback protection.
+
 ## 1.0.14 — 2026-12-09
 
 - Flag incompatible WordPress and PHP requirements in plugin/theme selection, and recheck selected components before preparing a transfer.

@@ -14,7 +14,9 @@ try{
  mkdir(WP_PLUGIN_DIR.'/nested/deep');symlink(WP_PLUGIN_DIR.'/plain/main.php',WP_PLUGIN_DIR.'/nested/deep/link.php');symlink(WP_PLUGIN_DIR.'/plain',WP_PLUGIN_DIR.'/linked');symlink($dir.'/absent',WP_PLUGIN_DIR.'/broken/missing');
  foreach(['node_modules','.git','.env']as$name)symlink($dir.'/absent',WP_PLUGIN_DIR.'/excluded/'.$name);
  mkdir($dir.'/themes/child');symlink(WP_PLUGIN_DIR.'/plain/main.php',$dir.'/themes/child/link.php');
+ symlink($dir.'/missing-development-folder',WP_PLUGIN_DIR.'/missing-from-wordpress');
  $inventory=CSM_Files::inventory(false,false);$plugins=array_column($inventory['plugins'],null,'id');
+ check($plugins['missing-from-wordpress']['protected']&&$plugins['missing-from-wordpress']['symlinks']&&!$plugins['missing-from-wordpress']['symlink_root'],'Dangling plugin roots omitted by WordPress still protect the destination');
  check($plugins['plain']['requires_wp']==='7.2' && $plugins['plain']['requires_php']==='8.3' && $inventory['themes'][0]['requires_wp']==='7.2' && $inventory['themes'][0]['requires_php']==='8.3','Plugin/theme inventories expose declared WordPress and PHP requirements');
  check(!$plugins['plain']['protected']&&!$plugins['excluded']['protected'],'Ordinary components and excluded symlinks remain selectable');
  foreach(['nested','linked','broken']as$id)check($plugins[$id]['protected']&&str_contains($plugins[$id]['protected_reason'],'contains symlinks'),$id.' symlinks are detected without following targets');

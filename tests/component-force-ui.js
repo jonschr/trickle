@@ -21,3 +21,6 @@ console.log('PASS Independent plugin/theme/media force controls, disabled compon
 
 ctx.sites={};ctx.source=()=>({plugins:[{id:'custom',follow_symlinks:true},{id:'unselected',follow_symlinks:true}],themes:[]});ctx.document.querySelectorAll=selector=>selector.includes('data-kind="plugins"')?[{value:'custom'}]:[];$('enable-plugins').checked=true;assert.equal(ctx.currentSelection().follow_symlinks.join(','),'plugins/custom');$('enable-plugins').checked=false;assert.equal(ctx.currentSelection().follow_symlinks.length,0);
 console.log('PASS Source approvals are included only for selected, enabled components.');
+
+$('enable-plugins').checked=true;ctx.source=()=>({plugins:[{id:'custom',overwrite_symlinks:true},{id:'unselected',overwrite_symlinks:true}],themes:[]});assert.equal(ctx.currentSelection().overwrite_symlinks.join(','),'plugins/custom');$('enable-plugins').checked=false;assert.equal(ctx.currentSelection().overwrite_symlinks.length,0);
+console.log('PASS Destination overwrite approvals are limited to selected, enabled components.');

@@ -91,6 +91,9 @@ final class CSM_Database {
 		$sql    = $wpdb->prepare( 'SELECT TABLE_NAME, ENGINE, TABLE_ROWS, DATA_LENGTH + INDEX_LENGTH AS bytes FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s AND TABLE_TYPE = %s ORDER BY TABLE_NAME', DB_NAME, 'BASE TABLE' );
 		$result = array();
 		foreach ( self::rows( $sql ) as $row ) {
+			// Malcure's disposable scan index contains host-specific paths that can overflow after replacement.
+			if ( $row['TABLE_NAME'] === $wpdb->prefix . 'wpmr_scanned_files' ) {
+				continue; }
 			if ( ! str_starts_with( $row['TABLE_NAME'], $wpdb->prefix ) || str_starts_with( $row['TABLE_NAME'], '_csm_' ) ) {
 				continue; }
 			$result[] = array(

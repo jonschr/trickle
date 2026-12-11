@@ -197,12 +197,16 @@ final class CSM_Presets {
 				)
 			);
 			$desired                  = array_map( static fn( $file ) => plugin_basename( CSM_FILE ) === $file ? $destination['trickle_plugin'] : $file, $job['source_active_plugins'] );
+			$preserved                = CSM_Activation::preserved( $selection, $destination['plugins'] );
+			$is_preserved             = static fn( $file ) => in_array( explode( '/', $file )[0], $preserved, true );
+			$desired                  = array_values( array_filter( $desired, static fn( $file ) => ! $is_preserved( $file ) ) );
 			$installed                = $destination['installed_plugins'];
 			$selected                 = static fn( $file ) => in_array( str_contains( $file, '/' ) ? explode( '/', $file )[0] : $file, $selection['plugins'], true ) && ! CSM_Files::skipped( 'plugins/' . $file, $selection );
 			$installed                = array_values( array_filter( $installed, static fn( $file ) => ! $selected( $file ) ) );
 			$installed                = array_merge( $installed, array_values( array_filter( $source['installed_plugins'], $selected ) ) );
 			$activation['missing']    = array_values( array_diff( $desired, $installed ) );
 			$desired                  = array_values( array_intersect( $desired, $installed ) );
+			$desired                  = array_values( array_unique( array_merge( $desired, array_values( array_filter( $destination['active_plugins'], $is_preserved ) ) ) ) );
 			$activation['activate']   = array_values( array_diff( $desired, $destination['active_plugins'] ) );
 			$activation['deactivate'] = array_values( array_diff( $destination['active_plugins'], $desired ) );
 		}

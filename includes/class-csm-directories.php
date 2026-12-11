@@ -292,7 +292,7 @@ final class CSM_Directories {
 	 * @param array  $selection Approved database, component and media selection with transfer policies.
 	 */
 	private static function preserved( string $relative, string $path, array $selection ): bool {
-		return CSM_Files::skipped( $relative, $selection ) || ( is_dir( $path ) && ( file_exists( $path . '/.git' ) || is_link( $path . '/.git' ) ) && ! in_array( $relative, $selection['git_overrides'] ?? array(), true ) );
+		return CSM_Files::skipped( $relative, $selection ) || ( ! in_array( $relative, $selection['overwrite_symlinks'] ?? array(), true ) && is_dir( $path ) && ( file_exists( $path . '/.git' ) || is_link( $path . '/.git' ) ) && ! in_array( $relative, $selection['git_overrides'] ?? array(), true ) );
 	}
 
 	/**

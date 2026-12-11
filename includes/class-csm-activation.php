@@ -88,6 +88,28 @@ final class CSM_Activation {
 	}
 
 	/**
+	 * Identify linked destination plugins whose activation must stay local.
+	 *
+	 * @param array $selection Approved transfer selection.
+	 * @param array $plugins Destination plugin inventory, including broken shortcuts.
+	 * @return array Protected plugin component identifiers.
+	 */
+	public static function preserved( array $selection, array $plugins ): array {
+		return array_values(
+			array_column(
+				array_filter(
+					$plugins,
+					static function ( $plugin ) use ( $selection ) {
+						$component = 'plugins/' . $plugin['id'];
+						return ! empty( $plugin['symlinks'] ) && ( ! in_array( $plugin['id'], $selection['plugins'] ?? array(), true ) || ! in_array( $component, $selection['overwrite_symlinks'] ?? array(), true ) || CSM_Files::skipped( $component, $selection ) );
+					}
+				),
+				'id'
+			)
+		);
+	}
+
+	/**
 	 * Record destination activation state before changing installed plugins.
 	 *
 	 * @param array &$job Destination transfer record, including recovery state.
@@ -100,10 +122,27 @@ final class CSM_Activation {
 		if ( ! isset( $job['source_active_plugins'] ) ) {
 			throw new RuntimeException( 'Source plugin activation is unavailable. Update both sites and start the transfer again.' ); }
 		$job['active_plugins_before'] = self::current();
+		$job['activation_preserved']  = self::preserved( $job['selection'], CSM_Files::inventory( false, false )['plugins'] );
 	}
 
 	/**
-	 * Apply the source active-plugin list while retaining Trickle itself.
+	 * Compute the exact activation list shared by apply and installed-state verification.
+	 *
+	 * @param array $job Destination job with source, missing and preserved plugin state.
+	 * @return array Expected active plugin entry points in their stored order.
+	 */
+	public static function expected( array $job ): array {
+		$preserved = static fn( $plugin ) => in_array( explode( '/', $plugin )[0], $job['activation_preserved'] ?? array(), true );
+		$active    = array_values( array_filter( array_diff( $job['source_active_plugins'], $job['activation_missing'] ?? array() ), static fn( $plugin ) => ! $preserved( $plugin ) ) );
+		$active    = array_values( array_unique( array_merge( $active, array_values( array_filter( $job['active_plugins_before'], $preserved ) ) ) ) );
+		$own       = plugin_basename( CSM_FILE );
+		if ( ! in_array( $own, $active, true ) ) {
+			$active[] = $own; }
+		return $active;
+	}
+
+	/**
+	 * Apply source activation while retaining Trickle and skipped linked-plugin settings.
 	 *
 	 * @param array &$job Destination transfer record, including recovery state.
 	 *
@@ -115,19 +154,25 @@ final class CSM_Activation {
 		require_once ABSPATH . 'wp-admin/includes/plugin.php';
 		wp_clean_plugins_cache( false );
 		$installed = get_plugins();
-		$active    = array();
 		$missing   = array();
+		$preserved = static fn( $plugin ) => in_array( explode( '/', $plugin )[0], $job['activation_preserved'] ?? array(), true );
 		foreach ( $job['source_active_plugins'] as $plugin ) {
+			if ( $preserved( $plugin ) ) {
+				continue; }
 			if ( ! isset( $installed[ $plugin ] ) ) {
 				$missing[] = $plugin;
 				continue; }
-			$active[] = $plugin;
 		}
+		$job['activation_missing'] = $missing;
+		$active                    = self::expected( $job );
 		// Dependency checks must see the complete proposed set, rather than the isolated RPC list.
 		$proposed = static fn() => $active;
 		add_filter( 'pre_option_active_plugins', $proposed, PHP_INT_MAX );
 		try {
 			foreach ( $active as $index => $plugin ) {
+				// A skipped development plugin keeps its existing state, even when its link is broken.
+				if ( $preserved( $plugin ) ) {
+					continue; }
 				CSM_Progress::update(
 					array(
 						'phase'     => 'Checking plugin activation',
@@ -143,7 +188,6 @@ final class CSM_Activation {
 			}
 		} finally {
 			remove_filter( 'pre_option_active_plugins', $proposed, PHP_INT_MAX ); }
-		$job['activation_missing'] = $missing;
 		CSM_Jobs::save( $job );
 		CSM_Progress::update(
 			array(

@@ -136,6 +136,9 @@ final class CSM_Files {
 		if ( self::git_ancestor( dirname( $root ) ) && ! in_array( $kind, $selection['git_overrides'] ?? array(), true ) ) {
 			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception text is data; JSON/CLI and context-escaped UI handlers own output encoding.
 			throw new RuntimeException( 'Git working directory protected: ' . $kind . '. Review and explicitly include it before transferring.' ); }
+		$component = $root . '/' . ( explode( '/', $relative )[1] ?? '' );
+		if ( is_link( $component ) && self::overwrite_links( $relative, $selection ) ) {
+			return; }
 		$walk = is_dir( $path ) ? $path : dirname( $path );
 		// phpcs:ignore Squiz.PHP.DisallowSizeFunctionsInLoops.Found -- The ancestor path changes on each step; its current length bounds traversal.
 		while ( strlen( $walk ) >= strlen( $root ) ) {
@@ -160,6 +163,29 @@ final class CSM_Files {
 	public static function link_approved( string $relative, array $selection ): bool {
 		$parts = explode( '/', $relative );
 		return in_array( ( $parts[0] ?? '' ) . '/' . ( $parts[1] ?? '' ), $selection['follow_symlinks'] ?? array(), true );
+	}
+
+	/**
+	 * Validate component-scoped approval for overwriting a linked destination directory.
+	 *
+	 * @param string $relative Content-relative path to check.
+	 * @param array  $selection Selected components and explicit destination approvals.
+	 * @throws RuntimeException If an approval is malformed or outside the selection.
+	 */
+	public static function overwrite_links( string $relative, array $selection ): bool {
+		$links = $selection['overwrite_symlinks'] ?? array();
+		if ( ! is_array( $links ) || ! array_is_list( $links ) || count( $links ) > 500 ) {
+			throw new RuntimeException( 'Invalid destination symlink approvals.' ); }
+		foreach ( $links as $component ) {
+			if ( ! is_string( $component ) || ! preg_match( '#^(plugins|themes)/[^/]+$#D', $component ) ) {
+				throw new RuntimeException( 'Invalid destination symlink approval.' ); }
+			[$kind, $id] = explode( '/', $component );
+			self::safe_relative( $id );
+			if ( ! in_array( $id, $selection[ $kind ] ?? array(), true ) || ( 'plugins' === $kind && basename( dirname( CSM_FILE ) ) === $id ) ) {
+				throw new RuntimeException( 'Destination symlink approval is outside the selected components.' ); }
+		}
+		$parts = explode( '/', $relative );
+		return in_array( ( $parts[0] ?? '' ) . '/' . ( $parts[1] ?? '' ), $links, true );
 	}
 
 	/**
@@ -272,13 +298,32 @@ final class CSM_Files {
 			$git      = self::git_ancestor( false !== $resolved ? $resolved : $path );
 			$reason   = $plugins[ $id ]['protected'] ? '' : self::transfer_block_reason( $path, 'plugins/' . $id, $deadline, $git );
 
-			$plugins[ $id ]['git'] = $git;
+			$plugins[ $id ]['git']          = $git;
+			$plugins[ $id ]['symlink_root'] = is_link( $path ) && is_dir( $path );
 
 			if ( '' !== $reason ) {
 				$plugins[ $id ]['protected']        = true;
 				$plugins[ $id ]['protected_reason'] = $reason;
 				$plugins[ $id ]['symlinks']         = str_contains( $reason, 'contains symlinks' ); }
 		}
+		// WordPress omits dangling links from get_plugins(); retain them as destination protection.
+		foreach ( new FilesystemIterator( WP_PLUGIN_DIR, FilesystemIterator::SKIP_DOTS ) as $entry ) {
+			$id = $entry->getFilename();
+			if ( ! $entry->isLink() || isset( $plugins[ $id ] ) || self::excluded( 'plugins/' . $id ) ) {
+				continue; }
+			$plugins[ $id ] = array(
+				'id'               => $id,
+				'name'             => $id,
+				'version'          => '',
+				'active'           => false,
+				'git'              => false,
+				'protected'        => true,
+				'protected_reason' => 'This plugin contains symlinks.',
+				'symlinks'         => true,
+				'symlink_root'     => $entry->isDir(),
+			);
+		}
+
 		$themes = array();
 		foreach ( wp_get_themes() as $id => $theme ) {
 			$screenshot = $theme->get_screenshot();
@@ -299,7 +344,8 @@ final class CSM_Files {
 			$git      = self::git_ancestor( false !== $resolved ? $resolved : $path );
 			$reason   = self::transfer_block_reason( $path, 'themes/' . $id, $deadline, $git );
 
-			$themes[ array_key_last( $themes ) ]['git'] = $git;
+			$themes[ array_key_last( $themes ) ]['git']          = $git;
+			$themes[ array_key_last( $themes ) ]['symlink_root'] = is_link( $path ) && is_dir( $path );
 
 			if ( '' !== $reason ) {
 				$themes[ array_key_last( $themes ) ] += array(
@@ -579,19 +625,51 @@ final class CSM_Files {
 		} elseif ( ! in_array( $first, $selection[ $kind ] ?? array(), true ) || ( 'plugins' === $kind && basename( dirname( CSM_FILE ) ) === $first ) ) {
 			throw new RuntimeException( 'File outside the selected components.' );
 		}
-		$root = self::root( $kind, $first );
-		$path = $root . '/' . $tail;
-		$walk = $path;
+		$root      = self::root( $kind, $first );
+		$component = $root . '/' . $first;
+		$approved  = self::overwrite_links( $relative, $selection );
+		$path      = $root . '/' . $tail;
+		if ( $approved ) {
+			clearstatcache( true, $component );
+			$resolved = realpath( $component );
+			$pinned   = $selection['symlink_targets'][ $kind . '/' . $first ] ?? null;
+			if ( $pinned && is_link( $component ) && ( $selection['symlink_links'][ $kind . '/' . $first ] ?? null ) === readlink( $component ) && false === $resolved ) {
+				$resolved = $pinned;
+			}
+			if ( ! is_link( $component ) || false === $resolved || ( ! is_dir( $resolved ) && ! $pinned ) || self::excluded( $resolved ) ) {
+				throw new RuntimeException( 'Approved destination must remain a valid linked plugin or theme directory.' ); }
+			if ( isset( $selection['symlink_targets'][ $kind . '/' . $first ] ) && $selection['symlink_targets'][ $kind . '/' . $first ] !== $resolved ) {
+				throw new RuntimeException( 'Linked destination changed. Review the transfer again.' ); }
+			$path = $resolved . substr( $path, strlen( $component ) );
+			$walk = $path;
+			// phpcs:ignore Squiz.PHP.DisallowSizeFunctionsInLoops.Found -- The ancestor path changes on each step; its current length bounds traversal.
+			while ( strlen( $walk ) > strlen( $resolved ) ) {
+				if ( is_link( $walk ) ) {
+					throw new RuntimeException( 'Nested destination links need separate review; linked directory overwrite cannot follow them.' ); }
+				$walk = dirname( $walk );
+			}
+		}
+		$walk = $component;
 		// phpcs:ignore Squiz.PHP.DisallowSizeFunctionsInLoops.Found -- The ancestor path changes on each step; its current length bounds traversal.
 		while ( strlen( $walk ) >= strlen( $root ) ) {
-			if ( is_link( $walk ) ) {
+			if ( is_link( $walk ) && ! ( $approved && $walk === $component ) ) {
 				throw new RuntimeException( 'Symbolic links are not transferable.' ); }
 			if ( $walk === $root ) {
 				break; }
 			$walk = dirname( $walk );
 		}
+		if ( ! $approved ) {
+			$walk = $path;
+			// phpcs:ignore Squiz.PHP.DisallowSizeFunctionsInLoops.Found -- The ancestor path changes on each step; its current length bounds traversal.
+			while ( strlen( $walk ) > strlen( $component ) ) {
+				if ( is_link( $walk ) ) {
+					throw new RuntimeException( 'Symbolic links are not transferable.' ); }
+				$walk = dirname( $walk );
+			}
+		}
 		if ( $check_git ) {
-			self::assert_git_destination( $relative, $path, $root, $selection ); }
+			self::assert_git_destination( $relative, $approved ? $component : $path, $root, $selection ); }
+
 		return $path;
 	}
 
@@ -631,7 +709,7 @@ final class CSM_Files {
 		CSM_Support::check_source_budget();
 		if ( self::skipped( $relative, $selection ) ) {
 			return; }
-		if ( ! empty( $selection['protect_source_git'] ) && is_dir( $path ) && ( file_exists( $path . '/.git' ) || is_link( $path . '/.git' ) ) && ! in_array( $relative, $selection['git_overrides'] ?? array(), true ) ) {
+		if ( ( $source || ! in_array( $relative, $selection['overwrite_symlinks'] ?? array(), true ) ) && ! empty( $selection['protect_source_git'] ) && is_dir( $path ) && ( file_exists( $path . '/.git' ) || is_link( $path . '/.git' ) ) && ! in_array( $relative, $selection['git_overrides'] ?? array(), true ) ) {
 			return; }
 		if ( $source ) {
 			if ( self::source_path( $path, $relative, $selection ) === null ) {
@@ -702,7 +780,7 @@ final class CSM_Files {
 				continue; }
 			if ( ! is_dir( $path ) ) {
 				continue; }
-			if ( ! empty( $selection['protect_source_git'] ) && ( file_exists( $path . '/.git' ) || is_link( $path . '/.git' ) ) && ! in_array( $relative, $selection['git_overrides'] ?? array(), true ) ) {
+			if ( ( $source || ! in_array( $relative, $selection['overwrite_symlinks'] ?? array(), true ) ) && ! empty( $selection['protect_source_git'] ) && ( file_exists( $path . '/.git' ) || is_link( $path . '/.git' ) ) && ! in_array( $relative, $selection['git_overrides'] ?? array(), true ) ) {
 				continue; }
 			// Queue subdirectories without restarting the current directory after a checkpoint.
 			if ( $cursor['active'] ) {

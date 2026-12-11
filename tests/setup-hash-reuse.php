@@ -13,6 +13,7 @@ class CSM_Support {
 }
 class CSM_Progress {static function update($v){}}
 class CSM_Files {
+ static function overwrite_links($relative,$selection){return false;}
  static function root($kind,$id=null){return $GLOBALS['dir'].'/'.$kind;}
  static function safe_relative($id){if(str_contains($id,'..'))throw new RuntimeException('Unsafe ID');}
  static function source_path($path,$relative,$selection){return $path;}

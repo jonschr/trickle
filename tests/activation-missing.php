@@ -2,14 +2,15 @@
 // Isolated activation and real diagnostic logging; no sites, databases or network.
 $fixture=sys_get_temp_dir().'/trickle-activation-'.bin2hex(random_bytes(6));
 mkdir($fixture.'/wp-admin/includes',0700,true);file_put_contents($fixture.'/wp-admin/includes/plugin.php','<?php');
-define('ABSPATH',$fixture.'/');define('CSM_FILE',$fixture.'/trickle/trickle.php');
+define('ABSPATH',$fixture.'/');define('WP_PLUGIN_DIR',$fixture.'/plugins');mkdir(WP_PLUGIN_DIR);file_put_contents($fixture.'/wp-admin/includes/update.php','<?php');define('CSM_FILE',$fixture.'/trickle/trickle.php');
 $options=['active_plugins'=>['trickle/trickle.php']];
 function get_option($key,$default=false){return $GLOBALS['options'][$key]??$default;}
 function update_option($key,$value){$GLOBALS['writes'][]=$key;$GLOBALS['options'][$key]=$value;return true;}
 function plugin_basename($file){return 'trickle/trickle.php';}
 function wp_clean_plugins_cache($clear){}
-function get_plugins(){return ['trickle/trickle.php'=>[], 'present/plugin.php'=>[]];}
-function validate_plugin_requirements($plugin){return true;}
+function get_plugins(){return array_fill_keys($GLOBALS['installed_plugins']??['trickle/trickle.php','present/plugin.php'],['Name'=>'Fixture','Version'=>'1']);}
+function get_site_transient($key){return (object)[];}function get_template(){return 'theme';}function get_stylesheet(){return 'theme';}function wp_get_themes(){return [];}function esc_url_raw($url,$protocols){return $url;}
+function validate_plugin_requirements($plugin){$GLOBALS['validated'][]=$plugin;return true;}
 function is_wp_error($value){return false;}
 function add_filter(...$args){}
 function remove_filter(...$args){}
@@ -62,7 +63,24 @@ try{
     $logs=CSM_Log::entries();
     check(array_column(array_column($logs,'context'),'component')===$missing,'Every missing filename survives diagnostic filtering');
     check(count(array_filter($logs,static fn($e)=>$e['context']['transfer_id']===$job['id']))===2,'Missing-plugin diagnostics identify the transfer');
-}finally{
-    foreach(glob($fixture.'/*')as$file){if(is_file($file))unlink($file);}
-    unlink($fixture.'/wp-admin/includes/plugin.php');rmdir($fixture.'/wp-admin/includes');rmdir($fixture.'/wp-admin');rmdir($fixture);
+    mkdir($fixture.'/development');file_put_contents($fixture.'/development/main.php','<?php // development');symlink($fixture.'/development',WP_PLUGIN_DIR.'/linked');symlink($fixture.'/missing',WP_PLUGIN_DIR.'/broken');mkdir(WP_PLUGIN_DIR.'/nested');symlink($fixture.'/development/main.php',WP_PLUGIN_DIR.'/nested/alias.php');
+    $GLOBALS['installed_plugins']=['trickle/trickle.php','present/plugin.php','linked/main.php','nested/main.php'];
+    foreach(['linked/main.php','broken/main.php','nested/main.php']as$linked)foreach([false,true]as$beforeActive)foreach([false,true]as$sourceActive){
+        $options['active_plugins']=array_merge(['trickle/trickle.php'],$beforeActive?[$linked]:[]);
+        $job=['id'=>str_repeat('c',32),'selection'=>['tables'=>['wp_options'],'plugins'=>[],'sync_active_plugins'=>true],'source_active_plugins'=>array_merge(['present/plugin.php','trickle/trickle.php'],$sourceActive?[$linked]:[])];
+        CSM_Activation::capture($job);check(in_array(explode('/',$linked)[0],$job['activation_preserved'],true),'Capture records linked destination protection before database replacement');
+        $options['active_plugins']=['present/plugin.php'];$GLOBALS['validated']=[];
+        CSM_Activation::apply($job);
+        check(in_array($linked,$options['active_plugins'],true)===$beforeActive&&!in_array($linked,$job['activation_missing'],true)&&!in_array($linked,$GLOBALS['validated'],true),'Skipped linked plugins retain their pre-transfer active or inactive state, including broken links');
+        check(in_array('present/plugin.php',$options['active_plugins'],true),'Ordinary plugins still follow source activation');
+        CSM_Activation::restore($job);check(in_array($linked,$options['active_plugins'],true)===$beforeActive,'Rollback restores original linked-plugin activation');
+    }
+    check(CSM_Activation::preserved(['plugins'=>['linked'],'overwrite_symlinks'=>['plugins/linked']],[['id'=>'linked','symlinks'=>true]])===[],'Explicitly included linked destinations follow normal activation sync');
+    check(CSM_Activation::preserved(['plugins'=>['linked'],'overwrite_symlinks'=>['plugins/linked'],'skip_paths'=>['plugins/linked']],[['id'=>'linked','symlinks'=>true]])===['linked'],'A protected path still retains activation when file transfer is skipped');
+    $inventory['local']['plugins'][]=['id'=>'broken','symlinks'=>true];$inventory['local']['active_plugins'][]='broken/main.php';$inventory['remote']['active_plugins'][]='broken/main.php';
+    $plan=CSM_Presets::plan('pull-db',['id'=>'peer'],$inventory,['tables'=>['wp_options'],'plugins'=>[],'themes'=>[],'media'=>'none'],[]);
+    check(!in_array('broken/main.php',array_merge($plan['activation']['missing'],$plan['activation']['activate'],$plan['activation']['deactivate']),true),'Read-only pull plans also preserve linked activation without a false missing-plugin warning');
+
+ }finally{
+    $remove=function($p)use(&$remove){if(is_link($p)||is_file($p)){unlink($p);return;}foreach(new FilesystemIterator($p)as$f)$remove($f->getPathname());rmdir($p);};$remove($fixture);
 }

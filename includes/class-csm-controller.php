@@ -283,7 +283,7 @@ final class CSM_Controller {
 			'result'       => array_intersect_key( $summary, array_flip( array( 'tables', 'files', 'unchanged_files', 'bytes', 'rows', 'transferred' ) ) ),
 			'scope'        => $control['scope'] ?? ( $recent[ $control['id'] ]['scope'] ?? array() ),
 		);
-		unset( $entry['selection']['git_overrides'], $entry['selection']['skip_paths'], $entry['selection']['follow_symlinks'] );
+		unset( $entry['selection']['git_overrides'], $entry['selection']['skip_paths'], $entry['selection']['follow_symlinks'], $entry['selection']['overwrite_symlinks'], $entry['selection']['symlink_targets'], $entry['selection']['symlink_links'] );
 		unset( $recent[ $control['id'] ] );
 		$recent = array( $control['id'] => $entry ) + $recent;
 		uasort( $recent, static fn( $a, $b ) => $b['started_at'] <=> $a['started_at'] );
@@ -1013,7 +1013,7 @@ final class CSM_Controller {
 		self::assert_remote( $peer );
 		$selection = CSM_Activation::selection( CSM_Files::media_selection( CSM_Database::replacement_selection( $data['selection'] ?? array() ) ) );
 		// Never replay an old approval from recent settings or trust client-provided exclusions.
-		unset( $selection['git_overrides'], $selection['skip_paths'], $selection['protect_source_git'], $selection['media_source'], $selection['media_paths'] );
+		unset( $selection['symlink_targets'], $selection['symlink_links'], $selection['git_overrides'], $selection['skip_paths'], $selection['protect_source_git'], $selection['media_source'], $selection['media_paths'] );
 		$remote = CSM_Transport::request(
 			$peer,
 			'manifest',

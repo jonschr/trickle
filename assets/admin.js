@@ -283,7 +283,13 @@
         for (const entry of src[kind]) {
             const item={...entry}; if(item.symlinks && item.follow_symlinks){item.protected=false;delete item.protected_reason;}
             const target=lookup.get(item.id);
-            const gitProtected=!!target?.git || pull && !!item.git;
+            const overwriteApproved=item.overwrite_symlinks || (session?.selection?.overwrite_symlinks || []).includes(`${kind}/${item.id}`);
+            if(target?.symlinks && !overwriteApproved){
+                item.protected=true;item.destination_symlinks=true;
+                item.protected_reason='Destination contains symlinks. Skipped by default.';
+            }
+            if(target?.symlinks && overwriteApproved && !item.protected)item.protected_reason='Linked development files will be overwritten. The shortcut stays in place.';
+            const gitProtected=!!target?.git && !target?.symlinks || pull && !!item.git;
             const gitApproved=item.include_git || (session?.selection?.git_overrides || []).some(path=>path===`${kind}/${item.id}` || path===kind || path.startsWith(`${kind}/${item.id}/`));
             if(gitProtected && !item.protected && !gitApproved){
                 item.protected=true;item.git_protected=true;
@@ -291,7 +297,7 @@
             }
             if(gitProtected && gitApproved && !item.protected)item.protected_reason=session?'Git repository. Inclusion approved for this transfer.':'Git repository. Inclusion requires transfer review.';
             if(item.compatibility_error && !session){
-                item.protected=true;item.git_protected=false;item.symlinks=false;
+                item.protected=true;item.git_protected=false;item.symlinks=false;item.destination_symlinks=false;
                 item.protected_reason=`${item.compatibility_error} Update the destination to transfer this ${kind==='themes'?'theme':'plugin'}.`;
             }
             const change=versionChange(item,target);
@@ -300,7 +306,7 @@
             const tone=change.kind;
             const sourceCell=`<span class="csm-source-version"><span>${esc(item.version || '?')}</span></span>`;
             const destinationCell=`<span class="csm-destination-version"><span>${target && target.version!==item.version?`<del>${esc(target.version || '?')}</del> `:!target?'<del>Not installed</del> ':''}<b data-incoming="${esc(item.version || '?')}" data-installed="${esc(target?.version || 'Not installed')}">${esc(item.version || '?')}</b></span><small data-change-label="${esc(label)}">${esc(label)}</small></span>`;
-            html+=`<div class="csm-component csm-code-component" data-change="${tone}"><label class="csm-component-identity"><input type="checkbox" data-kind="${kind}" data-protected="${!!item.protected}" data-downgrade="${change.kind==='downgrade'}" data-version-match="${matching}" aria-label="Transfer ${esc(item.name)}" value="${esc(item.id)}" ${item.protected?'disabled':''}><strong>${esc(item.name)}</strong></label>${pull?destinationCell+sourceCell:sourceCell+destinationCell}${item.protected_reason?`<span class="csm-blocked-reason">${esc(item.git_protected?'':item.protected_reason)}${item.git_protected?`<button type="button" class="button-link" data-include-git="${esc(item.id)}" data-git-kind="${kind}" ${busy || session?'disabled':''}>Include Git files</button>`:''}${item.symlinks?`<button type="button" class="button-link csm-follow-links" data-follow-links="${esc(item.id)}" data-follow-kind="${kind}">Include linked files</button>`:''}</span>`:''}</div>`;
+            html+=`<div class="csm-component csm-code-component" data-change="${tone}"><label class="csm-component-identity"><input type="checkbox" data-kind="${kind}" data-protected="${!!item.protected}" data-downgrade="${change.kind==='downgrade'}" data-version-match="${matching}" aria-label="Transfer ${esc(item.name)}" value="${esc(item.id)}" ${item.protected?'disabled':''}><strong>${esc(item.name)}</strong></label>${pull?destinationCell+sourceCell:sourceCell+destinationCell}${item.protected_reason?`<span class="csm-blocked-reason">${esc(item.git_protected?'':item.protected_reason)}${item.git_protected?`<button type="button" class="button-link" data-include-git="${esc(item.id)}" data-git-kind="${kind}" ${busy || session?'disabled':''}>Include Git files</button>`:''}${item.destination_symlinks && target?.symlink_root?`<button type="button" class="button-link" data-overwrite-links="${esc(item.id)}" data-overwrite-kind="${kind}">Overwrite linked ${kind==='themes'?'theme':'plugin'}</button>`:''}${item.symlinks?`<button type="button" class="button-link csm-follow-links" data-follow-links="${esc(item.id)}" data-follow-kind="${kind}">Include linked files</button>`:''}</span>`:''}</div>`;
         }
         $(kind).innerHTML=html+'</div></div>';
         const nextScroll=$(kind).querySelector('.csm-code-scroll');
@@ -864,13 +870,14 @@
         selection.media_force = selection.media === 'all' && !!$('media-force')?.checked;
         for (const kind of ['plugins','themes','tables','media_ids']) selection[kind] = $('enable-' + (kind === 'media_ids' ? 'media' : kind)).checked ? [...document.querySelectorAll(`input[data-kind="${kind}"]:checked`)].map(input => kind === 'media_ids' ? Number(input.value) : input.value) : [];
         selection.follow_symlinks = !sites ? [] : ['plugins','themes'].flatMap(kind => source()[kind].filter(item => item.follow_symlinks && selection[kind].includes(item.id)).map(item => kind+'/'+item.id));
+        selection.overwrite_symlinks = !sites ? [] : ['plugins','themes'].flatMap(kind => source()[kind].filter(item => item.overwrite_symlinks && selection[kind].includes(item.id)).map(item => kind+'/'+item.id));
         if (sites?.replacements) selection.replacements = replacementRules.map(rule => ({...rule}));
         return selection;
     }
     function restoreSelection(selection, strict = true) {
         if (!session && sites) for (const kind of ['plugins','themes']) {
             let changed=false;
-            for (const item of source()[kind]) { if (item.follow_symlinks || item.include_git) { delete item.follow_symlinks; delete item.include_git; changed=true; } }
+            for (const item of source()[kind]) { if (item.follow_symlinks || item.include_git || item.overwrite_symlinks) { delete item.follow_symlinks; delete item.include_git; delete item.overwrite_symlinks; changed=true; } }
             if (changed) components(kind);
         }
         if (strict) {
@@ -967,6 +974,7 @@
         renderReplacements(sites.replacements?.[direction()] ?? []);
         $('tables').replaceChildren();
         for (const kind of ['plugins','themes']) for (const item of source()[kind]) {
+            item.overwrite_symlinks = !!session && (session.selection?.overwrite_symlinks || []).includes(kind+'/'+item.id);
             item.follow_symlinks = !!session && (session.selection?.follow_symlinks || []).includes(kind+'/'+item.id);
         }
         for (const kind of ['plugins','themes','tables']) components(kind);
@@ -1438,6 +1446,21 @@
         const checked=new Set([...document.querySelectorAll(`input[data-kind="${kind}"]:checked`)].map(input=>input.value));
         checked.add(id); item.follow_symlinks=true; components(kind);
         document.querySelectorAll(`input[data-kind="${kind}"]`).forEach(input=>{input.checked=input.dataset.protected!=='true' && checked.has(input.value);});
+        $('recent').value=''; lockSelection(); updateSelection();
+    });
+    $('workspace').addEventListener('click', event => {
+        const button=event.target.closest('[data-overwrite-links]');
+        if (!button) return;
+        event.preventDefault(); event.stopPropagation();
+        if (busy || session) return;
+        const kind=button.dataset.overwriteKind, id=button.dataset.overwriteLinks;
+        const item=source()[kind].find(item=>item.id===id);
+        const target=destination()[kind].find(item=>item.id===id);
+        if (!item || !target?.symlink_root || !confirm(`Overwrite the linked development folder for ${item.name}? Files in that folder will be replaced with files from the source, including uncommitted development changes. The local shortcut stays in place. This approval applies only to this transfer.`)) return;
+        const checked=new Set([...document.querySelectorAll(`input[data-kind="${kind}"]:checked`)].map(input=>input.value));
+        checked.add(id); item.overwrite_symlinks=true; components(kind);
+        document.querySelectorAll(`input[data-kind="${kind}"]`).forEach(input=>{input.checked=input.dataset.protected!=='true' && checked.has(input.value);});
+        [...document.querySelectorAll(`input[data-kind="${kind}"]`)].find(input=>input.value===id)?.focus();
         $('recent').value=''; lockSelection(); updateSelection();
     });
     document.addEventListener('scroll', event => {

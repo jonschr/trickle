@@ -5,11 +5,12 @@ $base=sys_get_temp_dir().'/trickle-installed-'.bin2hex(random_bytes(6));mkdir($b
 $due=false;$cancel=false;$tables=[];$active=['fixture/plugin.php','trickle/trickle.php'];$saved=[];
 class CSM_Support {static function check_cancel(){if($GLOBALS['cancel'])throw new RuntimeException('Cancelled');}static function hash_file($p){return hash_file('sha256',$p);}static function due(){return $GLOBALS['due'];}}
 class CSM_Jobs {static function save($job){$GLOBALS['saved'][]=$job;}}
-class CSM_Files {static function destination($relative,$selection){return $GLOBALS['base'].'/'.basename($relative);}}
+class CSM_Files {static function safe_relative($relative){return $relative;}static function destination($relative,$selection){return $GLOBALS['base'].'/'.basename($relative);}}
 class CSM_Database {static function table_exists($name){return in_array($name,$GLOBALS['tables'],true);}}
-class CSM_Activation {static function current(){return $GLOBALS['active'];}}
+function get_option($key,$default=false){return $key==='active_plugins'?$GLOBALS['active']:$default;}
 class CSM_Progress {static function update(...$args){}}
 function plugin_basename($p){return 'trickle/trickle.php';}
+require __DIR__.'/../includes/class-csm-activation.php';
 require __DIR__.'/../includes/class-csm-plugin.php';
 $check=new ReflectionMethod(CSM_Plugin::class,'verify_installed_step');
 function verify(array &$job){return $GLOBALS['check']->invokeArgs(null,[&$job]);}
