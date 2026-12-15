@@ -82,6 +82,7 @@
 .csm .csm-meter-history { margin:var(--csm-space-4) 0 0; padding:0; border:1px solid var(--csm-line); border-radius:var(--csm-radius-lg); }
 .csm-meter-history > summary { min-height:var(--csm-control-height); padding:var(--csm-space-2) var(--csm-space-3); font-size:var(--csm-text-small); }
 .csm-meter-history > .csm-panel-body { padding:0 var(--csm-space-3); }
+.csm-meter-history [data-meter="events-empty"] { padding-bottom:var(--csm-space-3); }
 .csm-meter-history ol { max-height:220px; overflow:auto; margin:0; }
 .csm-meter-history li { grid-template-columns:72px minmax(100px,.8fr) minmax(0,1.5fr); align-items:baseline; padding:var(--csm-space-2) 0; border-color:var(--csm-line); gap:var(--csm-space-1) var(--csm-space-3); }
 .csm-meter-history li:first-child { border-top:0; }
