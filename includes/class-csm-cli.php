@@ -62,6 +62,11 @@ final class CSM_CLI {
 	private static function output( array $data, array $assoc, array $fields = array() ): void {
 		if ( ! empty( $data['activation_missing'] ) ) {
 			WP_CLI::warning( 'Source plugins unavailable for activation: ' . implode( ', ', $data['activation_missing'] ) ); }
+		if ( ( $data['status'] ?? '' ) === 'applied' ) {
+			foreach ( $data['activation_skipped'] ?? array() as $plugin => $reason ) {
+				WP_CLI::warning( 'Not activated: ' . $plugin . ' (' . $reason . ')' );
+			}
+		}
 		unset( $data['state'], $data['nonce'] );
 		if ( ( $assoc['format'] ?? '' ) === 'json' ) {
 			WP_CLI::line( wp_json_encode( $data, JSON_UNESCAPED_SLASHES ) );

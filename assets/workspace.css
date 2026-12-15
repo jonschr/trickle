@@ -80,6 +80,7 @@
 .csm-selection-placeholder p { font-size:var(--csm-text-small); max-width:32ch; margin:0 0 var(--csm-space-4); }
 .csm-meter-heading { margin-bottom:var(--csm-space-4); }
 .csm .csm-meter-history { margin:var(--csm-space-4) 0 0; padding:0; border:1px solid var(--csm-line); border-radius:var(--csm-radius-lg); }
+#csm-transfer-dialog:has(#csm-completion[hidden]) #csm-activation-warning { display:none; }
 .csm-meter-history > summary { min-height:var(--csm-control-height); padding:var(--csm-space-2) var(--csm-space-3); font-size:var(--csm-text-small); }
 .csm-meter-history > .csm-panel-body { padding:0 var(--csm-space-3); }
 .csm-meter-history [data-meter="events-empty"] { padding-bottom:var(--csm-space-3); }

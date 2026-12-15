@@ -133,7 +133,7 @@ final class CSM_Activation {
 	 */
 	public static function expected( array $job ): array {
 		$preserved = static fn( $plugin ) => in_array( explode( '/', $plugin )[0], $job['activation_preserved'] ?? array(), true );
-		$active    = array_values( array_filter( array_diff( $job['source_active_plugins'], $job['activation_missing'] ?? array() ), static fn( $plugin ) => ! $preserved( $plugin ) ) );
+		$active    = array_values( array_filter( array_diff( $job['source_active_plugins'], $job['activation_missing'] ?? array(), array_keys( $job['activation_skipped'] ?? array() ) ), static fn( $plugin ) => ! $preserved( $plugin ) ) );
 		$active    = array_values( array_unique( array_merge( $active, array_values( array_filter( $job['active_plugins_before'], $preserved ) ) ) ) );
 		$own       = plugin_basename( CSM_FILE );
 		if ( ! in_array( $own, $active, true ) ) {
@@ -164,42 +164,69 @@ final class CSM_Activation {
 				continue; }
 		}
 		$job['activation_missing'] = $missing;
-		$active                    = self::expected( $job );
-		// Dependency checks must see the complete proposed set, rather than the isolated RPC list.
-		$proposed = static fn() => $active;
-		add_filter( 'pre_option_active_plugins', $proposed, PHP_INT_MAX );
-		try {
-			foreach ( $active as $index => $plugin ) {
-				// A skipped development plugin keeps its existing state, even when its link is broken.
-				if ( $preserved( $plugin ) ) {
-					continue; }
-				CSM_Progress::update(
-					array(
-						'phase'     => 'Checking plugin activation',
-						'component' => $plugin,
-						'unit'      => 'plugins',
-						'count'     => $index,
-						'total'     => count( $active ),
-					)
-				);
-				$valid = validate_plugin_requirements( $plugin );
-				if ( is_wp_error( $valid ) ) {
-					throw new RuntimeException( 'Cannot activate ' . $plugin . ': ' . wp_strip_all_tags( $valid->get_error_message() ) ); }
+		// Each retry removes at least one plugin. Recheck dependents against the reduced set.
+		do {
+			$active = self::expected( $job );
+			$retry  = false;
+			// Dependency checks must see the complete proposed set, rather than the isolated RPC list.
+			$proposed = static fn() => $active;
+			add_filter( 'pre_option_active_plugins', $proposed, PHP_INT_MAX );
+			try {
+				foreach ( $active as $index => $plugin ) {
+					// A skipped development plugin keeps its existing state, even when its link is broken.
+					if ( $preserved( $plugin ) ) {
+						continue; }
+					CSM_Progress::update(
+						array(
+							'phase'     => 'Checking plugin activation',
+							'component' => $plugin,
+							'unit'      => 'plugins',
+							'count'     => $index,
+							'total'     => count( $active ),
+						)
+					);
+					$valid = validate_plugin_requirements( $plugin );
+					if ( is_wp_error( $valid ) ) {
+						if ( plugin_basename( CSM_FILE ) === $plugin ) {
+							throw new RuntimeException( 'Trickle does not meet the destination requirements.' ); }
+						$job['activation_skipped'][ $plugin ] = 'Unmet requirements';
+						$retry                                = true;
+					}
+				}
+			} finally {
+				remove_filter( 'pre_option_active_plugins', $proposed, PHP_INT_MAX ); }
+			if ( $retry ) {
+				continue;
 			}
-		} finally {
-			remove_filter( 'pre_option_active_plugins', $proposed, PHP_INT_MAX ); }
-		CSM_Jobs::save( $job );
-		CSM_Progress::update(
-			array(
-				'phase'     => 'Updating plugin activation',
-				'component' => '',
-				'unit'      => 'plugins',
-				'count'     => 0,
-				'total'     => count( $active ),
-			),
-			true
-		);
-		self::store( $active );
+			CSM_Jobs::save( $job );
+			CSM_Progress::update(
+				array(
+					'phase'     => 'Updating plugin activation',
+					'component' => '',
+					'unit'      => 'plugins',
+					'count'     => 0,
+					'total'     => count( $active ),
+				),
+				true
+			);
+			foreach ( self::store( $active, true ) as $plugin ) {
+				if ( $preserved( $plugin ) ) {
+					throw new RuntimeException( 'The destination changed protected plugin activation.' );
+				}
+				$job['activation_skipped'][ $plugin ] = 'Disabled by destination';
+				$retry                                = true;
+			}
+		} while ( $retry );
+		foreach ( $job['activation_skipped'] ?? array() as $plugin => $reason ) {
+			CSM_Log::write(
+				'warning',
+				$reason,
+				array(
+					'component'   => $plugin,
+					'transfer_id' => $job['id'],
+				)
+			);
+		}
 		foreach ( $missing as $plugin ) {
 			CSM_Log::write(
 				'info',
@@ -224,11 +251,12 @@ final class CSM_Activation {
 	/**
 	 * Persist the active-plugin list and refresh the corresponding option cache.
 	 *
-	 * @param array $plugins Relative plugin entry-point filenames.
-	 *
+	 * @param array $plugins     Relative plugin entry-point filenames.
+	 * @param bool  $allow_skips Allow destination omissions during apply only.
+	 * @return array Plugins omitted by the destination.
 	 * @throws RuntimeException If validation or the protected operation fails.
 	 */
-	private static function store( array $plugins ): void {
+	private static function store( array $plugins, bool $allow_skips = false ): array {
 		$plugins = self::validate( $plugins );
 		$own     = plugin_basename( CSM_FILE );
 		if ( ! in_array( $own, $plugins, true ) ) {
@@ -237,9 +265,24 @@ final class CSM_Activation {
 		if ( $filter ) {
 			remove_filter( 'option_active_plugins', $filter, PHP_INT_MAX ); }
 		try {
-			update_option( 'active_plugins', $plugins );
-			if ( get_option( 'active_plugins' ) !== $plugins ) {
-				throw new RuntimeException( 'The destination could not save plugin activation.' ); }
+			$written = update_option( 'active_plugins', $plugins );
+			$actual  = get_option( 'active_plugins' );
+			if ( is_array( $actual ) && array_values( $actual ) === $plugins ) {
+				return array();
+			}
+			// Only accept a confirmed write with an ordered subset. Restore must always be exact.
+			if ( $allow_skips && $written && is_array( $actual ) && in_array( $own, $actual, true ) ) {
+				$actual  = array_values( $actual );
+				$skipped = array_values( array_diff( $plugins, $actual ) );
+				if ( $skipped && array_values( array_diff( $plugins, $skipped ) ) === $actual ) {
+					wp_cache_delete( 'active_plugins', 'options' );
+					wp_cache_delete( 'alloptions', 'options' );
+					if ( array_values( (array) get_option( 'active_plugins' ) ) === $actual ) {
+						return $skipped;
+					}
+				}
+			}
+			throw new RuntimeException( 'The destination could not save plugin activation.' );
 		} finally {
 			if ( $filter ) {
 				add_filter( 'option_active_plugins', $filter, PHP_INT_MAX ); }

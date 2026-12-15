@@ -280,7 +280,7 @@ final class CSM_Controller {
 			'started_at'   => $control['created'],
 			'completed_at' => $summary['applied'] ?? ( $recent[ $control['id'] ]['completed_at'] ?? null ),
 			'status'       => 'staging' === $summary['status'] && $summary['ready'] ? 'staged' : $summary['status'],
-			'result'       => array_intersect_key( $summary, array_flip( array( 'tables', 'files', 'unchanged_files', 'bytes', 'rows', 'transferred' ) ) ),
+			'result'       => array_intersect_key( $summary, array_flip( array( 'tables', 'files', 'unchanged_files', 'bytes', 'rows', 'transferred', 'activation_skipped' ) ) ),
 			'scope'        => $control['scope'] ?? ( $recent[ $control['id'] ]['scope'] ?? array() ),
 		);
 		unset( $entry['selection']['git_overrides'], $entry['selection']['skip_paths'], $entry['selection']['follow_symlinks'], $entry['selection']['overwrite_symlinks'], $entry['selection']['symlink_targets'], $entry['selection']['symlink_links'] );

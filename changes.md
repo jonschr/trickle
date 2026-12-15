@@ -1,5 +1,12 @@
 # Changes
 
+## 1.0.19 — 2026-12-15
+
+- Report optional plugins that the destination disables or cannot activate without rolling back an otherwise successful database transfer.
+- Recheck plugin dependencies after exclusions and keep rollback protection for Trickle and protected linked plugins.
+- Show skipped plugins and reasons in transfer results and history.
+- Add space below “No activity yet” in the transfer dialog.
+
 ## 1.0.18 — 2026-12-11
 
 - Exclude Malcure's regenerable `wpmr_scanned_files` index from database transfers; its host-specific paths can exceed the column limit after migration.

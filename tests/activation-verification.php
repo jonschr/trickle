@@ -5,12 +5,21 @@ mkdir($fixture.'/wp-admin/includes',0700,true);file_put_contents($fixture.'/wp-a
 define('ABSPATH',$fixture.'/');define('CSM_FILE',$fixture.'/trickle/trickle.php');
 $options=[];
 function get_option($key,$default=false){return $GLOBALS['options'][$key]??$default;}
-function update_option($key,$value){$GLOBALS['options'][$key]=$value;return true;}
+function update_option($key,$value){
+ if(!empty($GLOBALS['fail_write']))return false;
+ $GLOBALS['options'][$key]=array_values(array_diff($value,$GLOBALS['blocked']??[]));
+ return true;
+}
+function wp_cache_delete(...$args){}
 function plugin_basename($path){return 'trickle/trickle.php';}
 function wp_clean_plugins_cache($clear){}
 function get_plugins(){return array_fill_keys(['trickle/trickle.php','ordinary/main.php','linked/main.php'],[]);}
-function add_filter(...$a){}function remove_filter(...$a){}
-function validate_plugin_requirements($plugin){return true;}function is_wp_error($value){return false;}
+function add_filter($hook,$fn,...$args){$GLOBALS['filters'][$hook]=$fn;}
+function remove_filter($hook,...$args){unset($GLOBALS['filters'][$hook]);}
+function validate_plugin_requirements($plugin){
+ return $plugin!=='linked/main.php'||in_array('ordinary/main.php',$GLOBALS['filters']['pre_option_active_plugins'](),true);
+}
+function is_wp_error($value){return $value===false;}
 class CSM_Support{static function check_cancel(){}static function due(){return false;}}
 class CSM_Jobs{static function save($job){}}
 class CSM_Progress{static function update(...$a){}}
@@ -34,4 +43,16 @@ try{
  }
  $job=['id'=>str_repeat('b',32),'selection'=>['tables'=>['wp_options']],'active_plugins_before'=>['trickle/trickle.php'],'source_active_plugins'=>['ordinary/main.php','trickle/trickle.php'],'file_plan'=>['paths'=>[],'new'=>[]],'database'=>[]];
  CSM_Activation::apply($job);check($verify->invokeArgs(null,[&$job]),'Legacy jobs without preservation metadata still verify');
+ $job['source_active_plugins']=['linked/main.php','ordinary/main.php','trickle/trickle.php'];
+ $blocked=['ordinary/main.php'];
+ CSM_Activation::apply($job);
+ check($job['activation_skipped']===['ordinary/main.php'=>'Disabled by destination','linked/main.php'=>'Unmet requirements'],'Host omission also skips a dependent listed before its dependency');
+ check($verify->invokeArgs(null,[&$job])&&$options['active_plugins']===['trickle/trickle.php'],'Verification accepts only the reduced activation list');
+ unset($job['activation_skipped']);
+ foreach(['write','trickle','restore'] as $mode){
+  $fail_write=$mode==='write';$blocked=$mode==='trickle'?['trickle/trickle.php']:['ordinary/main.php'];
+  $options['active_plugins']=['trickle/trickle.php'];$failed=false;
+  try{if($mode==='restore')CSM_Activation::restore(['active_plugins_before'=>$job['source_active_plugins']]);else CSM_Activation::apply($job);}catch(RuntimeException $e){$failed=str_contains($e->getMessage(),'could not save');}
+  check($failed,'Refuse unsafe activation mismatch: '.$mode);
+ }
 }finally{unlink($fixture.'/wp-admin/includes/plugin.php');rmdir($fixture.'/wp-admin/includes');rmdir($fixture.'/wp-admin');rmdir($fixture);}

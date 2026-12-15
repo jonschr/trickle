@@ -886,6 +886,7 @@ final class CSM_Plugin {
 			'files'              => count( array_filter( $job['files'] ?? array(), static fn( $file ) => empty( $file['unchanged'] ) ) ),
 			'unchanged_files'    => count( array_filter( $job['files'] ?? array(), static fn( $file ) => ! empty( $file['unchanged'] ) ) ),
 			'activation_missing' => $job['activation_missing'] ?? array(),
+			'activation_skipped' => $job['activation_skipped'] ?? array(),
 			'verification'       => $job['verification'] ?? null,
 			'preview'            => $job['preview'] ?? null,
 			'transferred'        => self::transferred( $job ),

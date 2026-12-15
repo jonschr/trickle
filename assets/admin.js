@@ -739,6 +739,7 @@
                 const media=actual.media || {};
                 if(media.copied || media.unchanged)transferred+=`<p>Media: ${Number(media.copied || 0)} files copied · ${Number(media.unchanged || 0)} unchanged files skipped</p>`;
             } else transferred+='<p>Item names were not retained for this older transfer. Only the totals above are confirmed.</p>';
+            transferred+=list('Plugins not activated',Object.entries(result.activation_skipped || {}).map(([file,reason])=>esc(file+' ('+reason+')')));
         } else transferred='<p>No completed transfer was confirmed. Staged file counts do not mean the files were applied.</p>';
         const route=`${profile.direction==='push'?'Push to':'Pull from'} ${profile.remote_name || profile.remote_url}`;
         return `<p class="csm-recent-detail-route"><strong>${recentDirection(profile.direction)}${esc(route)}</strong><time>${esc(transferDate(profile.completed_at || profile.started_at))}</time></p>${profile.error?`<p class="csm-history-error">${esc(profile.error)}</p>`:''}<section class="csm-history-section"><h3>Actually ${profile.direction==='push'?'pushed':'pulled'}</h3>${transferred}</section><section class="csm-history-section"><h3>Selected for transfer</h3><p>${recentScope(profile).map(esc).join(' · ') || 'No components selected'}</p>${selected}${s.media && s.media!=='none'?`<p>Media: ${esc(recentScope(profile).at(-1))}</p>`:''}</section><div class="csm-recent-actions"><button type="button" class="button" data-reuse-recent="${esc(profile.id)}" ${busy || session || !connectionState.connections.some(site=>site.id===profile.remote_id)?'disabled':''}>Use these settings</button></div>`;
@@ -1071,12 +1072,17 @@
         else backupUrl.searchParams.delete('backup');
         $('backup-link').textContent = result.status === 'applied' ? 'View backup' : 'Backups';
         $('backup-link').href = backupUrl.href;
+        const skipped = result.status === 'applied' ? Object.entries(result.activation_skipped || {}) : [];
+        const notice = skipped.map(([file, reason]) => file + ' (' + reason + ')').join(', ');
+        $('activation-warning').textContent = notice ? 'Not activated: ' + notice : '';
+        $('activation-warning').hidden = !notice;
         try { await load(); }
         catch (_) { message(''); feedback('Complete. Reload to refresh the inventory.'); return; }
         message('');
         $('action-title').textContent = $('completion-title').textContent;
         const warnings = [finished.cleanup_warning];
         if (result.activation_missing?.length) warnings.push(`Not activated — missing plugin files: ${result.activation_missing.join(', ')}.`);
+        if (notice) warnings.push($('activation-warning').textContent);
         feedback(warnings.filter(Boolean).join(' '));
     }
     let previewItems = [], previewId = '';
