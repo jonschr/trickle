@@ -358,6 +358,44 @@ final class CSM_Directories {
 		return true;
 	}
 
+	/**
+	 * Record incoming entries parent-first for both rename and copy publication.
+	 *
+	 * WordPress wp_mkdir_p() inherits 0700 from private storage. Set the final mode only
+	 * inside the component, leaving the enclosing storage and backups private.
+	 *
+	 * @param array  $op Component replacement operation.
+	 * @param string $relative Content-relative file or directory path.
+	 * @param array  $file Incoming metadata, empty for implicit directories.
+	 * @throws RuntimeException If a staged directory cannot be prepared.
+	 */
+	private static function record_incoming( array &$op, string $relative, array $file = array() ): void {
+		if ( $relative !== $op['path'] ) {
+			$parent = dirname( $relative );
+			if ( ! isset( $op['incoming'][ $parent ] ) ) {
+				self::record_incoming( $op, $parent );
+			}
+		}
+		if ( ! $file || ! empty( $file['dir'] ) ) {
+			$path = $op['stage'] . substr( $relative, strlen( $op['path'] ) );
+			// Explicit rollback and excluded directories keep their recorded modes.
+			$mode = ( $file['mode'] ?? 0755 ) & 0777;
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Set local permissions before publication.
+			if ( is_link( $path ) || ! is_dir( $path ) || ! chmod( $path, $mode ) ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Content-relative diagnostic for the caller.
+				throw new RuntimeException( 'Cannot set component folder permissions: ' . $relative );
+			}
+			if ( ! $file ) {
+				$file = array(
+					'dir'   => true,
+					'mode'  => $mode,
+					'mtime' => filemtime( $path ),
+				);
+			}
+		}
+		$op['incoming'][ $relative ] = $file;
+	}
+
 	/** Walk every destination entry, retaining excluded paths, then fill the source snapshot.
 	 *
 	 * @param array      &$op Journaled component replacement or restoration operation.
@@ -397,7 +435,7 @@ final class CSM_Directories {
 					if ( $preserved && ! is_dir( $op['stage'] . $suffix ) && ! wp_mkdir_p( $op['stage'] . $suffix ) ) {
 						throw new RuntimeException( 'Cannot preserve destination folder.' ); }
 					if ( $preserved ) {
-						$op['incoming'][ $relative ] = $op['manifest'][ $relative ]; }
+						self::record_incoming( $op, $relative, $op['manifest'][ $relative ] ); }
 					array_pop( $state['pending'] );
 					foreach ( array_reverse( array_diff( $names, array( '.', '..' ) ) ) as $name ) {
 						$state['pending'][] = array( $path . '/' . $name, $relative . '/' . $name, $preserved ); }
@@ -416,7 +454,7 @@ final class CSM_Directories {
 					if ( $preserved && ! self::copy( $path, $op['stage'] . $suffix, $file, $state['copy'] ) ) {
 						return false; }
 					if ( $preserved ) {
-						$op['incoming'][ $relative ] = $file; }
+						self::record_incoming( $op, $relative, $file ); }
 					array_pop( $state['pending'] );
 				} else {
 					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception text is data; JSON/CLI and context-escaped UI handlers own output encoding.
@@ -455,12 +493,9 @@ final class CSM_Directories {
 			if ( ! empty( $file['dir'] ) ) {
 				if ( ! is_dir( $target_file ) && ! wp_mkdir_p( $target_file ) ) {
 					throw new RuntimeException( 'Cannot restore component directory.' ); }
-				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Apply exact local permission bits required by staging and publication.
-				if ( ! chmod( $target_file, $file['mode'] & 0777 ) ) {
-					throw new RuntimeException( 'Cannot restore directory permissions.' ); }
 			} elseif ( ! self::copy( $source, $target_file, $file, $state['copy'] ) ) {
 				return false; }
-			$op['incoming'][ $relative ] = $file;
+			self::record_incoming( $op, $relative, $file );
 			++$state['index'];
 			if ( CSM_Support::due() ) {
 				return false; }
@@ -468,14 +503,9 @@ final class CSM_Directories {
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Create private staging with explicit permissions; no FTP backend may replace it.
 		if ( ! file_exists( $op['stage'] ) && ! mkdir( $op['stage'], 0755 ) ) {
 			throw new RuntimeException( 'Cannot create empty replacement component.' ); }
-		if ( is_dir( $op['stage'] ) ) {
-			$op['incoming'] = array(
-				$op['path'] => array(
-					'dir'   => true,
-					'mode'  => fileperms( $op['stage'] ) & 0777,
-					'mtime' => filemtime( $op['stage'] ),
-				),
-			) + ( $op['incoming'] ?? array() ); }
+		if ( is_dir( $op['stage'] ) && ! isset( $op['incoming'][ $op['path'] ] ) ) {
+			self::record_incoming( $op, $op['path'] );
+		}
 		return true;
 	}
 

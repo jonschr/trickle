@@ -1,5 +1,11 @@
 # Changes
 
+## 1.0.21 — 2026-12-16
+
+- Publish theme and plugin directories with traversable permissions (0755) so web servers can serve CSS, JavaScript and other assets after a transfer. Private staging parents and backups remain private.
+- Preserve recorded directory permissions for excluded folders and rollback. Keep the pre-publication write checks and startup protections introduced in 1.0.20.
+- For a component affected by an earlier transfer, update both sites and force a new transfer of that component. Updating Trickle alone does not change existing directories.
+
 ## 1.0.20 — 2026-12-16
 
 - Contain Trickle startup failures from unavailable private storage or missing/malformed runtime dependencies, leaving idle site requests available with an administrator notice and server-log diagnostic. Preserve 503 protection for interrupted applies and isolated controls.

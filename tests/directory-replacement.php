@@ -14,7 +14,12 @@ class CSM_Support {
 }
 class CSM_Jobs {static function save($job){$GLOBALS['save_count']=($GLOBALS['save_count']??0)+1;$GLOBALS['jobs'][$job['id']]=unserialize(serialize($job));}}
 class CSM_Progress {static function update(...$args){}}
-function wp_mkdir_p($p){return is_dir($p)||mkdir($p,0755,true);}
+// WordPress inherits the closest existing ancestor's mode, including private staging.
+function wp_mkdir_p($p){
+ $parent=dirname($p);
+ return is_dir($p)||(wp_mkdir_p($parent)&&mkdir($p,fileperms($parent)&0777));
+}
+function wp_get_theme($name){return new class{function exists(){return false;}};}
 require __DIR__.'/../includes/class-csm-files.php';require __DIR__.'/../includes/class-csm-plugin.php';
 function check($ok,$label){if(!$ok)throw new RuntimeException($label);++$GLOBALS['checks'];echo "PASS $label\n";}
 function put($path,$bytes){wp_mkdir_p(dirname($path));file_put_contents($path,$bytes);}
@@ -28,13 +33,40 @@ function make_job($component='demo',$exists=true){
 }
 function prepare(&$job,$budget=PHP_INT_MAX){$GLOBALS['budget']=$budget;$calls=0;do{$GLOBALS['ticks']=0;$done=CSM_Directories::prepare($job);if(!$done)$job=$GLOBALS['jobs'][$job['id']];if(++$calls>100)throw new RuntimeException('Did not finish');}while(!$done);$GLOBALS['budget']=PHP_INT_MAX;return $calls;}
 function restore(&$job,$op){$GLOBALS['budget']=4;$calls=0;do{$GLOBALS['ticks']=0;$done=CSM_Directories::restore($job,$op,1);if(!$done)$job=$GLOBALS['jobs'][$job['id']];if(++$calls>100)throw new RuntimeException('Restore did not finish');}while(!$done);$GLOBALS['budget']=PHP_INT_MAX;}
-function force_copy(&$job){
- $relative='plugins/'.$job['selection']['plugins'][0];$dir=$job['backup_dir'].'/component-0';mkdir($dir,0700);
- $job['apply_work']['directories']=['roots'=>[$relative],'ops'=>[],'index'=>0,'building'=>['path'=>$relative,'directory'=>true,'backup'=>$dir.'/original','stage'=>$dir.'/incoming','journal'=>$dir.'/swap.json','existed'=>file_exists(WP_PLUGIN_DIR.'/'.$job['selection']['plugins'][0]),'copy_backend'=>true,'manifest'=>[],'incoming'=>[]]];
+function force_copy(&$job,$relative=null){
+ $relative??='plugins/'.$job['selection']['plugins'][0];$dir=$job['backup_dir'].'/component-0';mkdir($dir,0700);
+ $job['apply_work']['directories']=['roots'=>[$relative],'ops'=>[],'index'=>0,'building'=>['path'=>$relative,'directory'=>true,'backup'=>$dir.'/original','stage'=>$dir.'/incoming','journal'=>$dir.'/swap.json','existed'=>file_exists(WP_CONTENT_DIR.'/'.$relative),'copy_backend'=>true,'manifest'=>[],'incoming'=>[]]];
 }
 function replace_bounded($op,$selection){$GLOBALS['budget']=4;for($i=0;$i<100;$i++){$GLOBALS['ticks']=0;if(CSM_Directories::replace($op,$selection)){$GLOBALS['budget']=PHP_INT_MAX;return;}}throw new RuntimeException('Copy replacement did not finish');}
 function force_copy_restore(&$job,$op){$target=CSM_Files::destination($op['path'],$job['selection']);$dir=dirname($op['backup']).'/restore-'.$job['id'].'-1';mkdir($dir,0700);$job['directory_restore']=['op'=>['path'=>$op['path'],'directory'=>true,'backup'=>$dir.'/original','stage'=>$dir.'/incoming','journal'=>$dir.'/swap.json','existed'=>file_exists($target),'copy_backend'=>true,'manifest'=>[],'incoming'=>[]],'build'=>null];}
 try{
+ mkdir(WP_CONTENT_DIR.'/themes',0755);
+ foreach([false,true] as $copy){
+  $name=$copy?'copy-theme':'rename-theme';
+  $root='themes/'.$name;$live=WP_CONTENT_DIR.'/'.$root;
+  $job=make_job($name,false);$job['selection']=['plugins'=>[],'themes'=>[$name]];
+  $job['file_plan']=['new'=>[],'paths'=>[]];
+  chmod($job['backup_dir'],0700);clearstatcache();$tree=$job['backup_dir'].'/components/'.$root;
+  $job['component_staging'][$root]=$tree;
+  foreach(['style.css','assets/js/map.js'] as $file){
+   $path=$root.'/'.$file;put($tree.'/'.$file,'asset');
+   $job['file_plan']['new'][$path]=['stage'=>$tree.'/'.$file,'sha256'=>hash('sha256','asset'),'size'=>5,'mtime'=>1700000000,'mode'=>0644];
+   $job['file_plan']['paths'][$path]=$live.'/'.$file;
+  }
+  put($live.'/old.css','old');chmod($live,0750);
+  put($live.'/keep/private.txt','secret');chmod($live.'/keep',0700);
+  $job['selection']['skip_paths']=[$root.'/keep'];
+  if($copy)force_copy($job,$root);
+  prepare($job,2);$op=$job['apply_work']['directories']['ops'][0];
+  replace_bounded($op,$job['selection']);clearstatcache();
+  foreach(['','/assets','/assets/js'] as $dir)check((fileperms($live.$dir)&0777)===0755,"Published $root$dir is traversable");
+  check((fileperms($live.'/assets/js/map.js')&0777)===0644,'Published asset remains readable');
+  check((fileperms($live.'/keep')&0777)===0700,'Excluded directory stays private');
+  check((fileperms(dirname($tree))&0777)===0700,'Staging ancestor stays private');
+  if($copy)force_copy_restore($job,$op);
+  restore($job,$op);clearstatcache();
+  check((fileperms($live)&0777)===0750&&file_get_contents($live.'/old.css')==='old','Rollback keeps the original directory mode and files');
+ }
  $batch=make_job('batch-one');$second=make_job('batch-two');
  foreach(['new','paths']as$key)$batch['file_plan'][$key]+=$second['file_plan'][$key];
  foreach(['plugins','skip_paths']as$key)$batch['selection'][$key]=array_merge($batch['selection'][$key],$second['selection'][$key]);
