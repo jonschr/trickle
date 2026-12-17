@@ -60,8 +60,8 @@ final class CSM_Support {
 	public static function runtime_lock( bool $exclusive ): bool {
 		if ( is_resource( self::$runtime_handle ) && ( self::$runtime_exclusive || ! $exclusive ) ) {
 			return true; }
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Native handles retain offsets and locks across bounded streaming steps.
-		$handle = self::$runtime_handle ?? fopen( self::private_dir() . '/runtime.lock', 'c' );
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- A failed open becomes an explicit exception handled by the startup/operation boundary; do not print filesystem warnings into site responses.
+		$handle = self::$runtime_handle ?? @fopen( self::private_dir() . '/runtime.lock', 'c' );
 		if ( ! $handle ) {
 			throw new RuntimeException( 'Cannot open site runtime lock.' ); }
 		if ( ! flock( $handle, ( $exclusive ? LOCK_EX : LOCK_SH ) | LOCK_NB ) ) {

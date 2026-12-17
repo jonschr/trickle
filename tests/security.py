@@ -9,6 +9,7 @@ with tempfile.TemporaryDirectory(prefix='trickle-security-') as tmp:
     for name in ['index.php', 'wp-login.php', 'wp-admin/tools.php', 'wp-admin/admin-ajax.php', 'wp-admin/users.php']:
         (wp/name).touch()
     (wp/'wp-content/plugins/trickle/includes').symlink_to(REPO/'includes', target_is_directory=True)
+    (wp/'wp-content/plugins/trickle/trickle.php').write_text('<?php // Installed plugin entry point.\n')
     (wp/'wp-includes/pluggable.php').write_text('''<?php
 function current_user_can($cap) { if (!defined('AUTH_COOKIE')) throw new RuntimeException('Cookie constants missing at MU bootstrap'); return !empty($GLOBALS['scenario']['admin']); }
 function wp_verify_nonce($nonce,$action) { return $nonce==='valid' ? 1 : false; }

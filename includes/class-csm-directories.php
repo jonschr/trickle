@@ -108,6 +108,9 @@ final class CSM_Directories {
 			if ( ! self::build( $op, $target, $job['file_plan']['new'], $job['selection'], $state['build'] ) ) {
 				CSM_Jobs::save( $job );
 				return false; }
+			if ( ! empty( $op['copy_backend'] ) && ! self::removal_ready( $op, $target, $state['removal_check'] ) ) {
+				CSM_Jobs::save( $job );
+				return false; }
 			if ( ! empty( $op['copy_backend'] ) && ! self::snapshot( $op, $target, $state['snapshot'] ) ) {
 				CSM_Jobs::save( $job );
 				return false; }
@@ -116,7 +119,7 @@ final class CSM_Directories {
 				CSM_Support::atomic_json( $op['journal'], array( 'phase' => 'ready' ) );
 			}
 			$state['ops'][] = $op;
-			unset( $state['building'], $state['build'], $state['snapshot'] );
+			unset( $state['building'], $state['build'], $state['snapshot'], $state['removal_check'] );
 			++$state['index'];
 			// Only private trees changed; an interrupted request can safely rebuild them.
 			if ( CSM_Support::due() ) {
@@ -250,6 +253,37 @@ final class CSM_Directories {
 	}
 
 	/**
+	 * Reject visibly unwritable removal parents before changing a live copy-backed component.
+	 *
+	 * This is a read-only permission check, not a guarantee against later host policy or ACL changes.
+	 *
+	 * @param array      $op Journaled component replacement or restoration operation.
+	 * @param string     $target Destination filesystem path.
+	 * @param array|null &$state Resumable permission-check cursor.
+	 * @throws RuntimeException If an existing entry's parent cannot be written.
+	 */
+	private static function removal_ready( array $op, string $target, ?array &$state ): bool {
+		$state ??= array( 'cursor' => 0 );
+		$paths   = array_keys( $op['manifest'] );
+		$count   = count( $paths );
+		while ( $state['cursor'] < $count ) {
+			CSM_Support::check_cancel();
+			$relative = $paths[ $state['cursor'] ];
+			$parent   = dirname( $target . substr( $relative, strlen( $op['path'] ) ) );
+			clearstatcache( true, $parent );
+			// Deletion requires write access to the containing folder, not to the file itself.
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Inspect effective local folder access without creating or deleting any live path.
+			if ( ! is_writable( $parent ) ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Content-relative diagnostic paths are data; JSON/CLI and context-escaped UI handlers own output encoding.
+				throw new RuntimeException( 'Cannot replace component path: ' . $relative . '. Destination folder is not writable: ' . dirname( $relative ) . '. Check folder ownership and permissions, then prepare again.' ); }
+			++$state['cursor'];
+			if ( CSM_Support::due() && $state['cursor'] < $count ) {
+				return false; }
+		}
+		return true;
+	}
+
+	/**
 	 * Remove recorded component paths in resumable reverse order.
 	 *
 	 * @param array  $op Journaled component replacement or restoration operation.
@@ -273,7 +307,8 @@ final class CSM_Directories {
 					throw new RuntimeException( 'Cannot remove old component folder.' ); }
 			// phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Delete the validated local file during cleanup or recoverable publication.
 			} elseif ( file_exists( $path ) && ! unlink( $path ) ) {
-				throw new RuntimeException( 'Cannot remove old component file.' ); }
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Content-relative diagnostic path is data; JSON/CLI and context-escaped UI handlers own output encoding.
+				throw new RuntimeException( 'Cannot remove old component file: ' . $paths[ $state['remove_cursor'] ] . '. Check destination folder permissions and ownership.' ); }
 			++$state['remove_cursor'];
 			CSM_Support::atomic_json( $op['journal'], $state );
 			if ( CSM_Support::due() ) {
@@ -459,6 +494,9 @@ final class CSM_Directories {
 			if ( file_exists( $target ) !== $op['existed'] ) {
 				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception text is data; JSON/CLI and context-escaped UI handlers own output encoding.
 				throw new RuntimeException( 'Destination component changed before replacement: ' . $op['path'] ); }
+			if ( ! empty( $op['copy_backend'] ) && ! self::removal_ready( $op, $target, $state['removal_check'] ) ) {
+				CSM_Support::atomic_json( $op['journal'], $state );
+				return false; }
 			$state = array( 'phase' => 'moving' );
 			CSM_Support::atomic_json( $op['journal'], $state );
 		}

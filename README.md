@@ -28,6 +28,7 @@ Recent transfers appear as compact cards before choosing a preset. Open a card t
 - Database exports omit source-local Trickle checkpoints, WP Migrate job state, and WP Migrate recent history (`wpmdb_recent_migrations`). WP Migrate settings and saved profiles remain included. Source records are left untouched.
 - Staged database inserts batch up to 250 rows and 256 KiB, reduced to fit the server packet allowance. Buffered rows and their cursor commit in the same transaction; individual larger rows keep the existing single-row path.
 - Ordinary destination web requests pause during replacement and verification. Trickle control and recovery requests remain available.
+- Missing/malformed Trickle dependencies or unavailable private storage pause Trickle for an idle request, with an administrator notice and PHP error-log diagnostic. Interrupted applies keep their protective 503 response; startup handling does not discard recovery state. Updates initiated through Trickle validate PHP syntax and require exclusive runtime access immediately before replacement.
 - Installed-file verification checks changed media and rebuilt components. It verifies migration integrity, not application behavior.
 
 ## Network requests
@@ -65,6 +66,8 @@ Single-site WordPress 6.4+, 64-bit PHP 8.1+, cURL, writable private storage, and
 - [Releases](https://github.com/jonschr/trickle/releases)
 
 ## Development checks
+
+`python3 tests/host-auth-network.py` uses isolated CGI receivers and verified TLS loopback to check WP Engine host authentication, signed opt-in, credential scoping, renewal, streaming and redaction. It requires `php-cgi` and `openssl` and never loads a site.
 
 Copied transfer diagnostics include a `performance` section with retained per-request elapsed measurements and process-wide CPU deltas, progress overhead, checksum read volume, checkpoint persistence and local apply phases. Timers are inclusive: nested work and concurrent polling overlap, so their totals must not be added. HTTP time includes remote production, network waits and local receive callbacks; it is not a network-only measurement. Samples use the existing bounded private diagnostic logs and introduce no extra requests. Remote samples remain on the remote site. On threaded runtimes such as FrankenPHP, process CPU can include other requests and must not be interpreted or summed as per-request CPU. PHP CLI does not report web bootstrap time. Run `php tests/performance-timing.php` for an isolated check of counters, progress throttling, exception handling and unavailable diagnostic storage.
 

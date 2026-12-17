@@ -106,6 +106,25 @@ try{
 
  $journal=make_job('lost-journal');prepare($journal);$journalOp=$journal['apply_work']['directories']['ops'][0];CSM_Directories::replace($journalOp,$journal['selection']);unlink($journalOp['journal']);$failed=false;try{restore($journal,$journalOp);}catch(RuntimeException$e){$failed=str_contains($e->getMessage(),'journal is missing');}check($failed&&file_exists(WP_PLUGIN_DIR.'/lost-journal/new.php'),'A missing recovery journal cannot silently report a successful restore');
 
+ $denied=make_job('denied-prepare');force_copy($denied);$deniedTarget=WP_PLUGIN_DIR.'/denied-prepare';chmod($deniedTarget,0555);clearstatcache();
+ if(!is_writable($deniedTarget)){
+  $failed=false;
+  set_error_handler(static fn()=>true);
+  try{prepare($denied);}catch(RuntimeException $e){$failed=str_contains($e->getMessage(),'Destination folder is not writable: plugins/denied-prepare');}
+  finally{restore_error_handler();chmod($deniedTarget,0755);$original=$denied['backup_dir'].'/component-0/original';if(is_dir($original))chmod($original,0755);}
+  check($failed&&file_get_contents($deniedTarget.'/obsolete.php')==='old'&&!file_exists($deniedTarget.'/new.php'),'Copy preparation rejects a non-writable component before publishing or removing original files');
+ }else chmod($deniedTarget,0755);
+ $deniedSwap=make_job('denied-swap');force_copy($deniedSwap);prepare($deniedSwap);$deniedSwapOp=$deniedSwap['apply_work']['directories']['ops'][0];$deniedTarget=WP_PLUGIN_DIR.'/denied-swap';chmod($deniedTarget,0555);clearstatcache();
+ if(!is_writable($deniedTarget)){
+  $failed=false;set_error_handler(static fn()=>true);
+  try{CSM_Directories::replace($deniedSwapOp,$deniedSwap['selection']);}catch(RuntimeException $e){$failed=str_contains($e->getMessage(),'Destination folder is not writable: plugins/denied-swap');}
+  finally{restore_error_handler();chmod($deniedTarget,0755);}
+  check($failed&&json_decode(file_get_contents($deniedSwapOp['journal']),true)['phase']==='ready'&&file_get_contents($deniedTarget.'/obsolete.php')==='old','Publication rechecks folder access before marking any live mutation');
+  restore($deniedSwap,$deniedSwapOp);check(file_get_contents($deniedTarget.'/obsolete.php')==='old'&&!file_exists($deniedTarget.'/new.php'),'A rejected pre-mutation replacement needs no destructive rollback');
+  replace_bounded($deniedSwapOp,$deniedSwap['selection']);check(file_get_contents($deniedTarget.'/new.php')==='new','Corrected folder access permits the checked replacement');
+ }else chmod($deniedTarget,0755);
+ $readOnly=make_job('readonly-file');chmod(WP_PLUGIN_DIR.'/readonly-file/obsolete.php',0444);force_copy($readOnly);prepare($readOnly);replace_bounded($readOnly['apply_work']['directories']['ops'][0],$readOnly['selection']);check(!file_exists(WP_PLUGIN_DIR.'/readonly-file/obsolete.php'),'A read-only file in a writable folder remains replaceable');
+
  $unstarted=make_job('unstarted-copy');force_copy($unstarted);prepare($unstarted);$unstartedOp=$unstarted['apply_work']['directories']['ops'][0];
  restore($unstarted,$unstartedOp);check(file_get_contents(WP_PLUGIN_DIR.'/unstarted-copy/obsolete.php')==='old'&&!file_exists(WP_PLUGIN_DIR.'/unstarted-copy/new.php'),'Rollback of a prepared cross-mount component leaves the untouched original in place');
 
@@ -114,5 +133,18 @@ try{
  $crossNew=make_job('cross-new',false);force_copy($crossNew);prepare($crossNew);$crossNewOp=$crossNew['apply_work']['directories']['ops'][0];replace_bounded($crossNewOp,$crossNew['selection']);force_copy_restore($crossNew,$crossNewOp);restore($crossNew,$crossNewOp);check(!file_exists(WP_PLUGIN_DIR.'/cross-new'),'Cross-mount rollback completely removes a new component');
 
  $interruptedCopy=make_job('interrupted-file');$key='plugins/interrupted-file/big.bin';$payload=str_repeat('payload',120000);$stage=$interruptedCopy['backup_dir'].'/big.bin';put($stage,$payload);$interruptedCopy['file_plan']['new'][$key]=['path'=>$key,'stage'=>$stage,'sha256'=>hash('sha256',$payload),'size'=>strlen($payload),'mtime'=>1700000000,'mode'=>0644];$interruptedCopy['file_plan']['paths'][$key]=WP_PLUGIN_DIR.'/interrupted-file/big.bin';force_copy($interruptedCopy);prepare($interruptedCopy);$interruptedCopyOp=$interruptedCopy['apply_work']['directories']['ops'][0];$budget=1;$temp=null;for($n=0;$n<100;$n++){$ticks=0;CSM_Directories::replace($interruptedCopyOp,$interruptedCopy['selection']);$j=json_decode(file_get_contents($interruptedCopyOp['journal']),true);$temp=$j['copy']['file']['temp']??null;if($temp)break;}check($temp&&is_file($temp)&&(fileperms($temp)&0777)===0,'Cross-mount installation journals an unreadable partial file');$budget=PHP_INT_MAX;force_copy_restore($interruptedCopy,$interruptedCopyOp);restore($interruptedCopy,$interruptedCopyOp);check(!file_exists($temp)&&file_get_contents(WP_PLUGIN_DIR.'/interrupted-file/obsolete.php')==='old'&&!file_exists(WP_PLUGIN_DIR.'/interrupted-file/big.bin'),'Rollback removes a partial sealed copy and restores the complete original');
+ // A failed unlink must identify its path and keep the recovery cursor on that file.
+ $blocked=WP_PLUGIN_DIR.'/blocked-delete';put($blocked.'/file.php','retained original');chmod($blocked,0555);clearstatcache();
+ if(!is_writable($blocked)){
+  $remove=new ReflectionMethod(CSM_Directories::class,'remove_tree');$state=[];
+  $blockedOp=['path'=>'plugins/blocked-delete','journal'=>$base.'/blocked-delete.json','manifest'=>['plugins/blocked-delete'=>['dir'=>true],'plugins/blocked-delete/file.php'=>[]]];
+  set_error_handler(static fn()=>true);
+  try{
+   $failed=false;
+   try{$remove->invokeArgs(null,[$blockedOp,$blocked,&$state]);}catch(RuntimeException $e){$failed=str_contains($e->getMessage(),'Cannot remove old component file: plugins/blocked-delete/file.php');}
+   check($failed&&($state['remove_cursor']??null)===0&&file_get_contents($blocked.'/file.php')==='retained original','Failed removal identifies the blocked path and retains its recovery cursor');
+  }finally{restore_error_handler();chmod($blocked,0755);}
+  check($remove->invokeArgs(null,[$blockedOp,$blocked,&$state])&&!file_exists($blocked),'The same removal journal resumes after folder access is restored');
+ }else{chmod($blocked,0755);echo "SKIP unlink denial: process can write a read-only folder\n";}
  echo "$checks directory replacement checks passed.\n";
 }finally{CSM_Support::remove_tree($base);}

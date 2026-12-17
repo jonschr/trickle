@@ -16,10 +16,24 @@ require_once __DIR__ . '/class-csm-directories.php';
 final class CSM_Plugin {
 	/**
 	 * Generate the recovery loader with this installation's plugin entry point.
+	 *
+	 * @throws RuntimeException If the loader source is missing, incomplete or invalid PHP.
 	 */
 	public static function loader_code(): string {
-		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export, WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Generate an escaped PHP string literal for the recovery loader; this produces no debug output. Read exact local file or input-stream bytes; no outbound HTTP request is made.
-		return str_replace( '__CSM_PLUGIN__', var_export( plugin_basename( CSM_FILE ), true ), file_get_contents( __DIR__ . '/loader.php' ) );
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- A damaged source must leave the installed recovery loader intact and fail through the startup guard.
+		$source = @file_get_contents( __DIR__ . '/loader.php' );
+		if ( ! is_string( $source ) || ! str_contains( $source, 'TRICKLE_LOADER' ) || ! str_contains( $source, '__CSM_PLUGIN__' ) ) {
+			throw new RuntimeException( 'Trickle recovery loader source is missing or incomplete. Reinstall Trickle before migrating.' );
+		}
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export -- Generate an escaped PHP literal, without debug output.
+		$code = str_replace( '__CSM_PLUGIN__', var_export( plugin_basename( CSM_FILE ), true ), $source );
+		try {
+			token_get_all( $code, TOKEN_PARSE );
+		} catch ( ParseError $error ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Preserve the original exception as diagnostic data; no exception is rendered here.
+			throw new RuntimeException( 'Trickle recovery loader source has invalid PHP. Reinstall Trickle before migrating.', 0, $error );
+		}
+		return $code;
 	}
 
 	/**
@@ -342,7 +356,7 @@ final class CSM_Plugin {
 					array(
 						'url'           => site_url(),
 						'canonical_url' => (string) get_option( 'siteurl' ),
-					) + ( ! empty( $data['update_check'] ) ? CSM_Updates::build_info() : CSM_Updates::capabilities() ) + array(
+					) + CSM_Host_Auth::discovery( ( $data['host_auth'] ?? '' ) === 'wpengine-v1' ) + ( ! empty( $data['update_check'] ) ? CSM_Updates::build_info() : CSM_Updates::capabilities() ) + array(
 						'plugin_version'       => CSM_VERSION,
 						'instance_fingerprint' => CSM_Controller::fingerprint(),
 					)
@@ -383,7 +397,7 @@ final class CSM_Plugin {
 						$manifest['media_source'] = CSM_Media_Paths::source( $data['selection'] );
 					}
 				}
-				self::respond( $manifest );
+				self::respond( $manifest + CSM_Host_Auth::discovery( ( $data['host_auth'] ?? '' ) === 'wpengine-v1' ) );
 			}
 			if ( 'media' === $action ) {
 				self::respond( CSM_Files::media( (int) ( $data['page'] ?? 1 ), $data['ids'] ?? array() ) ); }

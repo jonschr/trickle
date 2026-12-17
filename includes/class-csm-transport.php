@@ -10,6 +10,7 @@ require_once __DIR__ . '/class-csm-timing.php';
 require_once __DIR__ . '/class-csm-network-error.php';
 require_once __DIR__ . '/class-csm-busy-error.php';
 require_once __DIR__ . '/class-csm-pacing-error.php';
+require_once __DIR__ . '/class-csm-host-auth.php';
 
 /**
  * Authenticated peer transport, request scheduling and cooldowns.
@@ -397,6 +398,12 @@ final class CSM_Transport {
 		if ( ! is_array( $data ) ) {
 			throw new RuntimeException( 'Request body must be a JSON object or array.', 400 );
 		}
+		if ( in_array( $action, array( 'manifest', 'version' ), true ) ) {
+			// Only an explicit, HMAC-signed opt-in permits the new private response metadata.
+			unset( $data['host_auth'] );
+			if ( ( $params['host_auth'] ?? '' ) === 'wpengine-v1' ) {
+				$data['host_auth'] = 'wpengine-v1'; }
+		}
 		return $data;
 	}
 
@@ -534,6 +541,9 @@ final class CSM_Transport {
 	 * @return array Peer response data or bounded-download continuation metadata.
 	 */
 	public static function request( array $peer, string $action, array $data = array(), ?Generator $upload = null, $download = null, int $timeout = 0, int $download_limit = 0, ?Generator $idle = null ): array {
+		if ( ! in_array( $action, array( 'manifest', 'version' ), true ) && CSM_Host_Auth::refresh_needed( $peer ) ) {
+			// Refresh before taking the per-host scheduler lock, never from inside an active request.
+			self::request( $peer, 'version' ); }
 		if ( ! $timeout ) {
 			$timeout = ( $upload || $download ) ? 50 : ( 'bundle' === $action ? 55 : 45 ); }
 		$request = static fn()=>self::paced( self::url( $peer['url'] ), $action, static fn()=>self::send( $peer, $action, $data, $upload, $download, $timeout, $download_limit, $idle ) );
@@ -575,6 +585,9 @@ final class CSM_Transport {
 			$e              = new CSM_Network_Error( 'Remote server requested a pause. Retry in ' . $remaining . ' seconds.' );
 			$e->retry_after = $remaining;
 			throw $e; }
+		$params = $upload ? $data : array();
+		if ( in_array( $action, array( 'manifest', 'version' ), true ) ) {
+			$params['host_auth'] = 'wpengine-v1'; }
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_init -- Native cURL preserves streaming callbacks, cancellation and shared request pacing with verified TLS.
 		$ch                            = curl_init( $url );
 		$response                      = '';
@@ -583,7 +596,7 @@ final class CSM_Transport {
 		$retry_after                   = 0;
 		$download_offset               = $download && ! is_callable( $download ) ? ftell( $download ) : 0;
 		$body                          = $upload ? '' : CSM_Support::json( $data );
-		$headers                       = self::headers( $action, $peer['key'], $upload ? ( 'update_trickle_zip' === $action ? $data['sha256'] : 'stream' ) : hash( 'sha256', $body ), $upload ? $data : array() );
+		$headers                       = self::headers( $action, $peer['key'], $upload ? ( 'update_trickle_zip' === $action ? $data['sha256'] : 'stream' ) : hash( 'sha256', $body ), $params );
 		$headers[]                     = 'Content-Type: ' . ( $upload ? ( 'update_trickle_zip' === $action ? 'application/zip' : 'application/octet-stream' ) : 'application/json' );
 		$headers[]                     = 'Accept: ' . ( $download ? 'application/octet-stream' : 'application/json' );
 		$headers[]                     = 'Cache-Control: no-store';
@@ -633,6 +646,7 @@ final class CSM_Transport {
 			},
 		);
 		$options                      += self::http_auth( $peer['http_auth'] ?? array() );
+		$options                      += CSM_Host_Auth::options( $peer );
 		$options[ CURLOPT_NOPROGRESS ] = false;
 		$cancel_checked                = 0.0;
 		$cancellable                   = ! in_array( $action, array( 'cancel', 'bundle_discard', 'rollback', 'status', 'progress' ), true );
@@ -832,7 +846,9 @@ final class CSM_Transport {
 					CSM_Timing::add( 'stream.lookahead', $work ); }
 						CSM_Support::check_cancel();
 			}
-			return $parsed['data'] ?? array();
+			$result = $parsed['data'] ?? array();
+			CSM_Host_Auth::consume( $peer, $action, $result );
+			return $result;
 	}
 
 	/**

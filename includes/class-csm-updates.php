@@ -484,22 +484,24 @@ final class CSM_Updates {
 				return new WP_Error( 'trickle_package', 'The downloaded ZIP does not contain the expected Trickle version and directory.' ); }
 			if ( ( ! empty( $header['php'] ) && version_compare( PHP_VERSION, $header['php'], '<' ) ) || ( ! empty( $header['wp'] ) && version_compare( get_bloginfo( 'version' ), $header['wp'], '<' ) ) ) {
 				return new WP_Error( 'trickle_requirements', 'The downloaded Trickle package is incompatible with this site.' ); }
-			if ( null !== $build ) {
-				try {
-					if ( ! hash_equals( $build, self::fingerprint( untrailingslashit( $source ) ) ) ) {
-						return new WP_Error( 'trickle_build', 'The uploaded package does not match the local Trickle build.' ); }
-					foreach ( self::runtime_files( untrailingslashit( $source ) ) as $relative => $path ) {
-						if ( str_ends_with( $relative, '.php' ) ) {
-							try {
-								// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Read exact local file or input-stream bytes; no outbound HTTP request is made.
-								token_get_all( file_get_contents( $path ), TOKEN_PARSE );
-							} catch ( ParseError $error ) {
-								return new WP_Error( 'trickle_php', $relative . ' has a PHP parse error on PHP ' . PHP_VERSION . ': ' . $error->getMessage() ); }
-						}
+			try {
+				if ( null !== $build && ! hash_equals( $build, self::fingerprint( untrailingslashit( $source ) ) ) ) {
+					return new WP_Error( 'trickle_build', 'The uploaded package does not match the local Trickle build.' ); }
+				foreach ( self::runtime_files( untrailingslashit( $source ) ) as $relative => $path ) {
+					if ( str_ends_with( $relative, '.php' ) ) {
+						try {
+							// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Read exact local file or input-stream bytes; no outbound HTTP request is made.
+							token_get_all( file_get_contents( $path ), TOKEN_PARSE );
+						} catch ( ParseError $error ) {
+							return new WP_Error( 'trickle_php', $relative . ' has a PHP parse error on PHP ' . PHP_VERSION . ': ' . $error->getMessage() ); }
 					}
-				} catch ( Throwable $error ) {
-					return new WP_Error( 'trickle_build', $error->getMessage() ); }
-			}
+				}
+				// Download and validate first; drain readers immediately before native replacement.
+				if ( ! CSM_Support::runtime_lock( true ) ) {
+					return new WP_Error( 'trickle_busy', 'Trickle cannot update while active site requests are still running. Retry the update shortly.' );
+				}
+			} catch ( Throwable $error ) {
+				return new WP_Error( 'trickle_build', $error->getMessage() ); }
 			return $source;
 		};
 		add_filter( 'site_transient_update_plugins', $publish, PHP_INT_MAX );
@@ -515,7 +517,10 @@ final class CSM_Updates {
 			if ( is_wp_error( $upgrader->skin->result ) ) {
 				throw new RuntimeException( $upgrader->skin->result->get_error_message() ); }
 			if ( ! $result ) {
-				throw new RuntimeException( 'WordPress could not install the Trickle update. Check the remote diagnostics and filesystem permissions.' ); }
+				// The automatic skin can retain the actual filesystem failure only as feedback.
+				$details = CSM_Log::clean( implode( ' ', $upgrader->skin->get_upgrade_messages() ) );
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Redacted diagnostic text is data; JSON/CLI and context-escaped UI handlers own output encoding.
+				throw new RuntimeException( 'WordPress could not install the Trickle update. Check the remote diagnostics and filesystem permissions.' . ( '' !== $details ? ' ' . $details : '' ) ); }
 			$header = get_file_data( CSM_FILE, array( 'version' => 'Version' ) );
 			if ( $header['version'] !== $target ) {
 				throw new RuntimeException( 'The installed Trickle version does not match the requested release. Verify the remote installation manually.' ); }

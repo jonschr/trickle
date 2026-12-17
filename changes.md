@@ -1,5 +1,17 @@
 # Changes
 
+## 1.0.20 — 2026-12-16
+
+- Contain Trickle startup failures from unavailable private storage or missing/malformed runtime dependencies, leaving idle site requests available with an administrator notice and server-log diagnostic. Preserve 503 protection for interrupted applies and isolated controls.
+- Reject a missing, incomplete or syntactically invalid recovery-loader source without overwriting the installed loader.
+- Check PHP syntax for published release packages as well as local builds, and drain ordinary site requests immediately before self-update replacement. Busy sites reject the update for retry before live files are touched.
+
+- Negotiate WP Engine's host-provided `wpe-auth` cookie for signed HTTPS write-capable connections, keep it out of UI/transfer results, and refresh its private cache before continued work.
+- Render early maintenance responses without WordPress's user/locale error-page initialization, preventing authentication-cookie fatal errors during migration and recovery.
+- Disable the generated loader when the plugin entry point is removed or renamed, including hosts with stale OPcache file-existence results.
+- Include native WordPress installer feedback and the affected component path in failed update/removal diagnostics.
+- Check destination folder write access before preparing copy-based replacement and again before the first live removal, keeping rejected operations safe to cancel.
+
 ## 1.0.19 — 2026-12-15
 
 - Report optional plugins that the destination disables or cannot activate without rolling back an otherwise successful database transfer.

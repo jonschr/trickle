@@ -15,11 +15,11 @@ PHP_FIXTURES = """
 activation-missing activation-redirect activation-verification ajax-diagnostics backup-cleanup change-backups
 class-loading commit-authentication commit-maintenance comparison-cleanup connection-management component-comparison component-versions controller-session
 database-exclusions database-failure-diagnostics database-prefix deferred-cleanup diagnostic-report directory-replacement force-retransfer
-image-size-review file-digest framed-package http-auth http-auth-connections live-access live-checkpoints live-stream media-snapshots missing-transfer media-publication installed-verification loader-endpoint loader-maintenance loader-refresh
+image-size-review file-digest framed-package host-auth http-auth http-auth-connections live-access live-checkpoints live-stream media-snapshots missing-transfer media-publication installed-verification loader-endpoint loader-maintenance loader-refresh
 package-digest performance performance-timing post-cron prepare-policy preset-lock private-storage request-data request-pacing progress-activity progress-cancellation recent-records replacement-copy replacement-progress runtime-lock
-setup-hash-reuse site-names source-budget source-symlinks symlink-inventory
+setup-hash-reuse site-names source-budget source-symlinks startup-failures symlink-inventory
 timeline-estimates transfer-history transfer-checkpoints transfer-fast-path transfer-settings
-ui-presets update-access update-authentication verification-progress
+ui-presets update-access update-authentication update-failure update-package-safety verification-progress
 """.split()
 
 
@@ -32,6 +32,8 @@ def main():
     commands.append(["php", "-d", "memory_limit=128M", "tests/checkpoint-memory.php", "large"])
     commands.append(["php", "-d", "opcache.enable_cli=1", "-d", "opcache.enable_file_override=1",
                      "-d", "opcache.file_update_protection=0", "tests/directory-replacement.php", "opcache"])
+    commands.append(["php", "-d", "opcache.enable_cli=1", "-d", "opcache.enable_file_override=1",
+                     "-d", "opcache.file_update_protection=0", "tests/loader-maintenance.php", "cached-missing"])
     commands.append(["php", "-d", "disable_functions=disk_free_space,set_time_limit", "tests/change-backups.php"])
     commands.append(["php", "-d", "disable_functions=disk_free_space,set_time_limit", "tests/host-functions.php"])
     commands.append(["php", "-d", "disable_functions=disk_free_space,set_time_limit", "tests/source-budget.php"])
@@ -43,6 +45,7 @@ def main():
         if not (core / "wp-includes/pluggable.php").is_file():
             parser.error("--wordpress-core must contain WordPress core files; wp-config is never loaded")
         commands.append(["php", "tests/controller-cookies.php", str(core)])
+        commands.append(["php", "tests/loader-maintenance.php", "all", str(core)])
         commands.append(["php", "tests/replacements.php", str(core)])
         commands += [["php", "tests/security-core.php", str(core), mode]
                      for mode in ["admin", "ajax", "anonymous", "invalid", "bad-nonce"]]
